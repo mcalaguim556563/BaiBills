@@ -15,7 +15,8 @@ class RemindersTab extends StatefulWidget {
   State<RemindersTab> createState() => _RemindersTabState();
 }
 
-class _RemindersTabState extends State<RemindersTab> {
+class _RemindersTabState extends State<RemindersTab>
+    with WidgetsBindingObserver {
   bool? _allowed;
   int? _queuedCount;
   bool _testing = false;
@@ -23,13 +24,30 @@ class _RemindersTabState extends State<RemindersTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshStatus();
   }
 
-  Future<void> _refreshStatus() async {
-    final reminders = context.read<BillStore>().reminders;
-    final allowed = await reminders.hasPermission();
-    final queued = await reminders.scheduledCount();
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshStatus(rescheduleIfAllowed: true);
+    }
+  }
+
+  Future<void> _refreshStatus({bool rescheduleIfAllowed = false}) async {
+    final store = context.read<BillStore>();
+    final allowed = await store.reminders.hasPermission();
+    if (rescheduleIfAllowed && allowed && store.owner != null) {
+      await store.rescheduleAll();
+    }
+    final queued = await store.reminders.scheduledCount();
     if (!mounted) return;
     setState(() {
       _allowed = allowed;
@@ -42,15 +60,12 @@ class _RemindersTabState extends State<RemindersTab> {
     final granted = await store.reminders.requestPermission();
     if (granted) {
       await store.rescheduleAll();
+      await _refreshStatus();
+      if (!mounted) return;
+      showMessage(context, 'Notifications and sound are now on.');
+      return;
     }
-    await _refreshStatus();
-    if (!mounted) return;
-    showMessage(
-      context,
-      granted
-          ? 'Notifications and chime sound are now on.'
-          : 'Open Phone Settings > Apps > BaiBills > Notifications to allow alerts.',
-    );
+    await store.reminders.openSettings();
   }
 
   Future<void> _sendTest() async {
@@ -71,12 +86,21 @@ class _RemindersTabState extends State<RemindersTab> {
       );
       return;
     }
-    showMessage(
-      context,
-      sent
-          ? 'Test notification sent. Listen for the chime and check your status bar.'
-          : 'Notifications are blocked. Open Phone Settings > Apps > BaiBills to allow them.',
-    );
+    if (sent) {
+      showMessage(
+        context,
+        'Test alert sent. Make sure notification volume is up and Do Not Disturb is off.',
+      );
+    } else {
+      showMessage(
+        context,
+        'Notifications are blocked on this phone.',
+        action: SnackBarAction(
+          label: 'Settings',
+          onPressed: () => store.reminders.openSettings(),
+        ),
+      );
+    }
   }
 
   @override
@@ -150,12 +174,12 @@ class _RemindersTabState extends State<RemindersTab> {
               const SizedBox(height: 8),
               Text(
                 !supported
-                    ? 'On your Android phone, BaiBills plays a chime sound and shows a popup alert offline.'
+                    ? 'On your Android phone, BaiBills uses your phone notification sound and shows a popup alert offline.'
                     : allowed
                     ? _queuedCount != null && _queuedCount! > 0
-                          ? 'Sound chime and popups are on. $_queuedCount ${_queuedCount == 1 ? 'alert is' : 'alerts are'} ready on this phone.'
-                          : 'Sound chime and popups are on, even when the phone is offline.'
-                    : 'Allow notifications so BaiBills can chime and pop up before a bill is due.',
+                          ? 'Uses your phone notification sound and popup banners. $_queuedCount ${_queuedCount == 1 ? 'alert is' : 'alerts are'} ready on this phone.'
+                          : 'Uses your phone notification sound and popup banners, even offline.'
+                    : 'Turn on notifications so BaiBills can ring and pop up before a bill is due.',
                 style: text.bodySmall,
               ),
               const SizedBox(height: 14),
@@ -175,6 +199,14 @@ class _RemindersTabState extends State<RemindersTab> {
                   _testing ? 'Sending...' : 'Test notification sound',
                 ),
               ),
+              if (supported) ...[
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: () => store.reminders.openSettings(),
+                  icon: const Icon(Icons.settings_outlined, size: 18),
+                  label: const Text('Phone notification settings'),
+                ),
+              ],
             ],
           ),
         ),

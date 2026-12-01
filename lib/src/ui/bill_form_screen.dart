@@ -49,17 +49,18 @@ class _BillFormScreenState extends State<BillFormScreen> {
 
   Future<void> _toggleReminder(bool on) async {
     if (!on) return setState(() => _remind = false);
-    final granted = await context
-        .read<BillStore>()
-        .reminders
-        .requestPermission();
+    final reminders = context.read<BillStore>().reminders;
+    final granted = await reminders.requestPermission();
     if (!mounted) return;
     setState(() => _remind = granted);
     if (!granted) {
       showMessage(
         context,
-        'Notifications are off for BaiBills. Turn them on in Android Settings › '
-        'Apps › BaiBills › Notifications. Your bill will still be saved.',
+        'Notifications are off for BaiBills. Tap Settings to turn them on.',
+        action: SnackBarAction(
+          label: 'Settings',
+          onPressed: () => reminders.openSettings(),
+        ),
       );
     }
   }

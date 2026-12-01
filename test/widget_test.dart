@@ -9,6 +9,7 @@ import 'package:bai_bills/src/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 DateTime clock() => DateTime(2026, 5, 21, 19);
 
@@ -411,6 +412,43 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('blocked notifications prompt shows Open settings action', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final reminders = _BlockedReminders();
+    await tester.pumpWidget(
+      BaiBillsApp(
+        auth: DemoAuthService(),
+        repository: MemoryBillRepository(),
+        reminders: reminders,
+        clock: clock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow bill alerts & sound'), findsOneWidget);
+    await tester.tap(find.text('Open settings'));
+    await tester.pumpAndSettle();
+    expect(reminders.openedSettings, isTrue);
+  });
+}
+
+class _BlockedReminders extends NoopReminders {
+  bool openedSettings = false;
+  @override
+  bool get supported => true;
+  @override
+  Future<bool> hasPermission() async => false;
+  @override
+  Future<bool> requestPermission() async => false;
+  @override
+  Future<bool> openSettings() async {
+    openedSettings = true;
+    return true;
+  }
 }
 
 class _FakeSignedInAuth implements AuthService {

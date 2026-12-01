@@ -13,6 +13,7 @@ abstract class Reminders {
   void clearOpened();
   Future<bool> hasPermission();
   Future<bool> requestPermission();
+  Future<bool> openSettings();
   Future<bool> sendTestNotification();
   Future<int?> scheduledCount();
   Future<void> schedule(Bill bill, DateTime now);
@@ -61,6 +62,8 @@ class NoopReminders implements Reminders {
   @override
   Future<bool> requestPermission() async => true;
   @override
+  Future<bool> openSettings() async => false;
+  @override
   Future<bool> sendTestNotification() async => true;
   @override
   Future<int?> scheduledCount() async => null;
@@ -77,21 +80,22 @@ class AndroidReminders implements Reminders {
   final _opened = ValueNotifier<String?>(null);
   late final tz.Location _manila;
 
-  static const _channelId = 'bill_reminders_sound';
+  static const _channelId = 'bill_reminders_general';
   static const _testNotificationId = 0x7ffffffe;
-  static const _sound = RawResourceAndroidNotificationSound('baibills_chime');
 
   static const _details = NotificationDetails(
     android: AndroidNotificationDetails(
       _channelId,
       'Bill reminders',
-      channelDescription: 'Sound alerts before your bills are due',
+      channelDescription: 'Popup and sound reminders before your bills are due',
       importance: Importance.max,
       priority: Priority.max,
       playSound: true,
-      sound: _sound,
       enableVibration: true,
-      visibility: NotificationVisibility.private,
+      enableLights: true,
+      visibility: NotificationVisibility.public,
+      category: AndroidNotificationCategory.reminder,
+      ticker: 'BaiBills bill reminder',
       color: Color(0xFF2E7D4F),
     ),
   );
@@ -107,15 +111,21 @@ class AndroidReminders implements Reminders {
       onDidReceiveNotificationResponse: (response) =>
           _opened.value = response.payload,
     );
+    // Remove older channels so upgrading users get the clean general channel.
+    await _android?.deleteNotificationChannel(channelId: 'bill_reminders');
+    await _android?.deleteNotificationChannel(
+      channelId: 'bill_reminders_sound',
+    );
     await _android?.createNotificationChannel(
       const AndroidNotificationChannel(
         _channelId,
         'Bill reminders',
-        description: 'Sound alerts before your bills are due',
+        description: 'Popup and sound reminders before your bills are due',
         importance: Importance.max,
         playSound: true,
-        sound: _sound,
         enableVibration: true,
+        enableLights: true,
+        showBadge: true,
       ),
     );
     final launch = await _plugin.getNotificationAppLaunchDetails();
@@ -149,12 +159,16 @@ class AndroidReminders implements Reminders {
   }
 
   @override
+  Future<bool> openSettings() async =>
+      await _android?.openAppNotificationSettings() ?? false;
+
+  @override
   Future<bool> sendTestNotification() async {
     if (!await requestPermission()) return false;
     await _plugin.show(
       id: _testNotificationId,
       title: 'BaiBills reminder test',
-      body: 'Sound and notifications are working on this phone.',
+      body: 'Sound and popup notifications are working on your phone.',
       notificationDetails: _details,
     );
     return true;
@@ -172,6 +186,7 @@ class AndroidReminders implements Reminders {
     final at = reminderTime(bill, now);
     if (at == null) return;
     if (!await hasPermission()) return;
+    final canExact = await _android?.canScheduleExactNotifications() ?? false;
     await _plugin.zonedSchedule(
       id: notificationId(bill.id),
       scheduledDate: tz.TZDateTime(
@@ -183,7 +198,9 @@ class AndroidReminders implements Reminders {
         at.minute,
       ),
       notificationDetails: _details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      androidScheduleMode: canExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
       title: '${bill.name} is due soon',
       body: reminderBody(bill),
       payload: bill.id,
