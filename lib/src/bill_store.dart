@@ -80,6 +80,10 @@ class BillStore extends ChangeNotifier {
     _payments = data.payments;
     _loading = false;
     notifyListeners();
+    await rescheduleAll();
+  }
+
+  Future<void> rescheduleAll() async {
     await reminders.cancelAll();
     for (final bill in _bills) {
       await reminders.schedule(bill, now);

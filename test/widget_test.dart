@@ -178,9 +178,8 @@ void main() {
     );
     await tester.enterText(find.byType(TextFormField).at(1), '512.25');
     await reveal(tester, find.text('Remind me'));
-    await tester.tap(find.text('Remind me'));
-    await tester.pumpAndSettle();
     expect(find.text('3 days before'), findsOneWidget);
+    expect(find.textContaining('Will ring on'), findsOneWidget);
     await reveal(tester, find.text('Save bill'));
     await tester.tap(find.text('Save bill'));
     await tester.pumpAndSettle();
@@ -240,7 +239,7 @@ void main() {
     await tester.tap(find.text('Try the demo'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    for (final tab in ['Bills', 'History']) {
+    for (final tab in ['Bills', 'Reminders', 'History']) {
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),
@@ -388,6 +387,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Switch to light mode'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Reminders tab in navbar shows schedule and test notification', (
+    tester,
+  ) async {
+    await startDemo(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Reminders'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Phone alerts & sound'), findsOneWidget);
+    expect(find.text('Test notification sound'), findsOneWidget);
+    expect(find.text('Scheduled alerts'), findsOneWidget);
+
+    await tester.tap(find.text('Test notification sound'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Sound and popup alerts work when installed'),
+      findsOneWidget,
+    );
   });
 }
 

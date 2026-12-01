@@ -289,7 +289,7 @@ class BillCard extends StatelessWidget {
                     const SizedBox(height: 7),
                     Text(
                       '${bill.repeatMonthly ? 'Monthly' : 'One-time'} · '
-                      '${bill.reminderEnabled ? '${bill.reminderDays}d before, ${timeLabel(bill.reminderMinutes)}' : 'No reminder'}',
+                      '${bill.reminderEnabled ? '${bill.reminderDays == 0 ? 'Same day' : '${bill.reminderDays}d before'}, ${timeLabel(bill.reminderMinutes)}' : 'No reminder'}',
                       style: theme.bodySmall,
                     ),
                   ],

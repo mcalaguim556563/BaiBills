@@ -7,6 +7,7 @@ import 'account_sheet.dart';
 import 'bill_form_screen.dart';
 import 'history_tab.dart';
 import 'home_tab.dart';
+import 'reminders_tab.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -64,10 +65,11 @@ class _ShellState extends State<Shell> {
             : switch (_tab) {
                 0 => HomeTab(onOpenTab: (i) => setState(() => _tab = i)),
                 1 => const BillsTab(),
+                2 => const RemindersTab(),
                 _ => const HistoryTab(),
               },
       ),
-      floatingActionButton: _tab == 2
+      floatingActionButton: _tab > 1
           ? null
           : FloatingActionButton(
               tooltip: 'Add bill',
@@ -93,6 +95,11 @@ class _ShellState extends State<Shell> {
             icon: Icon(Icons.receipt_long_outlined),
             selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'Bills',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.notifications_none_rounded),
+            selectedIcon: Icon(Icons.notifications_rounded),
+            label: 'Reminders',
           ),
           NavigationDestination(
             icon: Icon(Icons.history_rounded),

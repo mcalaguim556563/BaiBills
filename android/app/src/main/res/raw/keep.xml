@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep resources looked up dynamically by name in Dart/plugins during R8 shrinking. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_baibills,@string/default_web_client_id" />
+    tools:keep="@drawable/ic_stat_baibills,@string/default_web_client_id,@raw/baibills_chime" />

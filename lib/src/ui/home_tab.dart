@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../auth.dart';
 import '../bill_store.dart';
 import '../models.dart';
-import '../reminders.dart';
 import 'bill_form_screen.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -121,20 +120,6 @@ class _HomeTabState extends State<HomeTab> {
             const ThemeToggleButton(),
             const SizedBox(width: 8),
             CircleIconButton(
-              icon: Icons.notifications_none_rounded,
-              tooltip: 'Upcoming reminders',
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                useSafeArea: true,
-                isScrollControlled: true,
-                builder: (_) => ChangeNotifierProvider.value(
-                  value: store,
-                  child: const _RemindersSheet(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            CircleIconButton(
               icon: Icons.person_outline_rounded,
               tooltip: 'Account',
               onPressed: () => openAccount(context),
@@ -200,8 +185,8 @@ class _HomeTabState extends State<HomeTab> {
               onTap: () => widget.onOpenTab(1),
             ),
             _QuickAction(
-              icon: Icons.history_rounded,
-              label: 'History',
+              icon: Icons.notifications_none_rounded,
+              label: 'Reminders',
               onTap: () => widget.onOpenTab(2),
             ),
           ],
@@ -570,56 +555,6 @@ class _StatCard extends StatelessWidget {
           Text(caption, style: Theme.of(context).textTheme.bodySmall),
         ],
       ),
-    );
-  }
-}
-
-class _RemindersSheet extends StatelessWidget {
-  const _RemindersSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    final store = context.watch<BillStore>();
-    final upcoming = [
-      for (final b in store.unpaid)
-        if (reminderTime(b, store.now) case final at?) (b, at),
-    ]..sort((a, b) => a.$2.compareTo(b.$2));
-    final text = Theme.of(context).textTheme;
-    return ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-      children: [
-        Text('Upcoming reminders', style: text.titleLarge),
-        const SizedBox(height: 4),
-        Text(
-          store.reminders.supported
-              ? 'Scheduled on this phone in Philippine time. They arrive even offline.'
-              : 'These are the planned times. Notifications are sent by the Android app.',
-          style: text.bodySmall,
-        ),
-        const SizedBox(height: 14),
-        if (upcoming.isEmpty)
-          const EmptyState(
-            mascot: true,
-            mascotPose: MascotPose.standing,
-            icon: Icons.notifications_off_outlined,
-            title: 'No reminders scheduled',
-            message: 'Turn on “Remind me” when you add or edit a bill.',
-          ),
-        for (final (bill, at) in upcoming)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CategoryBadge(bill.category, size: 40),
-            title: Text(bill.name),
-            subtitle: Text(
-              '${fullDate(at)} · ${timeLabel(at.hour * 60 + at.minute)}',
-            ),
-            trailing: Text(
-              peso(bill.amountCentavos),
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-      ],
     );
   }
 }

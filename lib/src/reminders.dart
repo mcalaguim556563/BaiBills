@@ -7,15 +7,14 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'models.dart';
 
-/// Local due-date reminders. Delivered by Android even offline.
 abstract class Reminders {
-  /// False on web/tests: settings are saved but nothing is scheduled.
   bool get supported;
-
-  /// Bill id from a tapped notification.
   ValueListenable<String?> get opened;
   void clearOpened();
+  Future<bool> hasPermission();
   Future<bool> requestPermission();
+  Future<bool> sendTestNotification();
+  Future<int?> scheduledCount();
   Future<void> schedule(Bill bill, DateTime now);
   Future<void> cancel(Bill bill);
   Future<void> cancelAll();
@@ -30,7 +29,6 @@ abstract class Reminders {
   }
 }
 
-/// When a reminder fires, or null if the time has already passed.
 DateTime? reminderTime(Bill bill, DateTime now) {
   if (!bill.reminderEnabled || bill.isPaid) return null;
   final due = bill.dueDate;
@@ -59,7 +57,13 @@ class NoopReminders implements Reminders {
   @override
   void clearOpened() => _opened.value = null;
   @override
+  Future<bool> hasPermission() async => true;
+  @override
   Future<bool> requestPermission() async => true;
+  @override
+  Future<bool> sendTestNotification() async => true;
+  @override
+  Future<int?> scheduledCount() async => null;
   @override
   Future<void> schedule(Bill bill, DateTime now) async {}
   @override
@@ -73,13 +77,20 @@ class AndroidReminders implements Reminders {
   final _opened = ValueNotifier<String?>(null);
   late final tz.Location _manila;
 
+  static const _channelId = 'bill_reminders_sound';
+  static const _testNotificationId = 0x7ffffffe;
+  static const _sound = RawResourceAndroidNotificationSound('baibills_chime');
+
   static const _details = NotificationDetails(
     android: AndroidNotificationDetails(
-      'bill_reminders',
+      _channelId,
       'Bill reminders',
-      channelDescription: 'Reminders before your bills are due',
-      importance: Importance.high,
-      priority: Priority.high,
+      channelDescription: 'Sound alerts before your bills are due',
+      importance: Importance.max,
+      priority: Priority.max,
+      playSound: true,
+      sound: _sound,
+      enableVibration: true,
       visibility: NotificationVisibility.private,
       color: Color(0xFF2E7D4F),
     ),
@@ -91,11 +102,21 @@ class AndroidReminders implements Reminders {
     tz.setLocalLocation(_manila);
     await _plugin.initialize(
       settings: const InitializationSettings(
-        // White house-and-bell glyph from the BaiBills logo (res/drawable-*).
         android: AndroidInitializationSettings('ic_stat_baibills'),
       ),
       onDidReceiveNotificationResponse: (response) =>
           _opened.value = response.payload,
+    );
+    await _android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _channelId,
+        'Bill reminders',
+        description: 'Sound alerts before your bills are due',
+        importance: Importance.max,
+        playSound: true,
+        sound: _sound,
+        enableVibration: true,
+      ),
     );
     final launch = await _plugin.getNotificationAppLaunchDetails();
     if (launch?.didNotificationLaunchApp ?? false) {
@@ -118,9 +139,31 @@ class AndroidReminders implements Reminders {
   void clearOpened() => _opened.value = null;
 
   @override
+  Future<bool> hasPermission() async =>
+      await _android?.areNotificationsEnabled() ?? false;
+
+  @override
   Future<bool> requestPermission() async {
-    if (await _android?.areNotificationsEnabled() ?? false) return true;
+    if (await hasPermission()) return true;
     return await _android?.requestNotificationsPermission() ?? false;
+  }
+
+  @override
+  Future<bool> sendTestNotification() async {
+    if (!await requestPermission()) return false;
+    await _plugin.show(
+      id: _testNotificationId,
+      title: 'BaiBills reminder test',
+      body: 'Sound and notifications are working on this phone.',
+      notificationDetails: _details,
+    );
+    return true;
+  }
+
+  @override
+  Future<int?> scheduledCount() async {
+    final pending = await _plugin.pendingNotificationRequests();
+    return pending.length;
   }
 
   @override
@@ -128,7 +171,7 @@ class AndroidReminders implements Reminders {
     await cancel(bill);
     final at = reminderTime(bill, now);
     if (at == null) return;
-    if (!(await _android?.areNotificationsEnabled() ?? false)) return;
+    if (!await hasPermission()) return;
     await _plugin.zonedSchedule(
       id: notificationId(bill.id),
       scheduledDate: tz.TZDateTime(
@@ -140,8 +183,6 @@ class AndroidReminders implements Reminders {
         at.minute,
       ),
       notificationDetails: _details,
-      // Inexact avoids the restricted exact-alarm permission; Android may
-      // deliver a few minutes late to save battery.
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       title: '${bill.name} is due soon',
       body: reminderBody(bill),

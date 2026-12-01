@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth.dart';
 import 'bill_store.dart';
@@ -130,6 +131,7 @@ class _LaunchGateState extends State<_LaunchGate>
   );
 
   bool _done = false;
+  bool _promptedPermission = false;
 
   @override
   void initState() {
@@ -137,9 +139,28 @@ class _LaunchGateState extends State<_LaunchGate>
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
         setState(() => _done = true);
+        _askNotificationsOnce();
       }
     });
     _controller.forward();
+  }
+
+  Future<void> _askNotificationsOnce() async {
+    if (_promptedPermission) return;
+    _promptedPermission = true;
+    final store = context.read<BillStore>();
+    if (!store.reminders.supported) return;
+    if (await store.reminders.hasPermission()) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      const key = 'baibills.asked_notifications';
+      if (prefs.getBool(key) == true) return;
+      await prefs.setBool(key, true);
+    } catch (_) {}
+    final granted = await store.reminders.requestPermission();
+    if (granted && store.owner != null) {
+      await store.rescheduleAll();
+    }
   }
 
   @override

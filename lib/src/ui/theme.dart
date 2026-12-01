@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// Primary brand & base palette constants (light-mode defaults kept for static references).
 const canvas = Color(0xFFF3F5F3);
 const surface = Colors.white;
 const ink = Color(0xFF111814);
@@ -10,19 +9,12 @@ const line = Color(0xFFE3E8E4);
 const green = Color(0xFF2E7D4F);
 const greenDeep = Color(0xFF1F5E3A);
 const mint = Color(0xFFE2F1E6);
-const butter = Color(0xFFF2EFD6);
-const butterInk = Color(0xFF6B5B13);
-const coral = Color(0xFFFBE8E4);
-const coralInk = Color(0xFFB4382A);
-
-// Wordmark colours sampled from the BaiBills logo artwork.
 const brandGreen = Color(0xFF1A9637);
 const brandBlue = Color(0xFF0F4CBA);
 
 const logoAsset = 'assets/brand/logo.png';
 const fontFamily = 'PlusJakartaSans';
 
-/// Semantic colors for light and dark mode across BaiBills.
 @immutable
 class BaiPalette extends ThemeExtension<BaiPalette> {
   const BaiPalette({
@@ -70,13 +62,6 @@ class BaiPalette extends ThemeExtension<BaiPalette> {
   final Color bubbleBg;
   final Color wordmarkGreen;
   final Color wordmarkBlue;
-
-  // Semantic badge tokens:
-  // - paid: green (accepted / settled)
-  // - soon: amber (warning / due soon)
-  // - overdue: red (urgent / past due)
-  // - later: blue (scheduled / upcoming)
-  // - neutral: muted surface (secondary metadata)
   final Color paidBg;
   final Color paidFg;
   final Color paidBorder;
@@ -305,8 +290,6 @@ class ThemeController extends ChangeNotifier {
     );
   }
 }
-
-final softShadow = BaiPalette.light.cardShadow;
 
 ThemeData buildTheme([Brightness brightness = Brightness.light]) {
   final isDark = brightness == Brightness.dark;

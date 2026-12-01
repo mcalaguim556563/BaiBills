@@ -35,7 +35,7 @@ class _BillFormScreenState extends State<BillFormScreen> {
       _o?.dueDate ??
       context.read<BillStore>().today.add(const Duration(days: 7));
   late bool _repeat = _o?.repeatMonthly ?? true;
-  late bool _remind = _o?.reminderEnabled ?? false;
+  late bool _remind = _o?.reminderEnabled ?? true;
   late int _days = _o?.reminderDays ?? 3;
   late int _minutes = _o?.reminderMinutes ?? 8 * 60;
   bool _saving = false;
@@ -83,6 +83,9 @@ class _BillFormScreenState extends State<BillFormScreen> {
       paymentId: _o?.paymentId,
     );
     try {
+      if (_remind && store.reminders.supported) {
+        await store.reminders.requestPermission();
+      }
       await store.saveBill(bill);
       if (!mounted) return;
       Navigator.pop(context);
@@ -268,10 +271,12 @@ class _BillFormScreenState extends State<BillFormScreen> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        for (final d in [1, 3, 7])
+                        for (final d in [0, 1, 3, 7])
                           ChoiceChip(
                             label: Text(
-                              '$d ${d == 1 ? 'day' : 'days'} before',
+                              d == 0
+                                  ? 'Same day'
+                                  : '$d ${d == 1 ? 'day' : 'days'} before',
                               style: TextStyle(
                                 color: _days == d ? p.paidFg : p.ink,
                                 fontWeight: FontWeight.w700,
@@ -305,6 +310,28 @@ class _BillFormScreenState extends State<BillFormScreen> {
                             () => _minutes = picked.hour * 60 + picked.minute,
                           );
                         }
+                      },
+                    ),
+                    Builder(
+                      builder: (context) {
+                        final at = DateTime(
+                          _due.year,
+                          _due.month,
+                          _due.day - _days,
+                          _minutes ~/ 60,
+                          _minutes % 60,
+                        );
+                        final willRing = at.isAfter(store.now);
+                        return Text(
+                          willRing
+                              ? 'Will ring on ${fullDate(at)} at ${timeLabel(_minutes)}'
+                              : 'That reminder time already passed — pick a closer day or time.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: willRing ? p.greenDeep : p.soonFg,
+                          ),
+                        );
                       },
                     ),
                   ],
