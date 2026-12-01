@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Referenced only from Dart (notification icon), so keep it in release builds. -->
+<!-- Keep resources looked up dynamically by name in Dart/plugins during R8 shrinking. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_baibills" />
+    tools:keep="@drawable/ic_stat_baibills,@string/default_web_client_id" />

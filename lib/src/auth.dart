@@ -132,11 +132,15 @@ class FirebaseAuthService implements AuthService {
       await _auth.signInWithPopup(GoogleAuthProvider()..addScope('email'));
       return;
     }
-    // Android: native Credential Manager account picker. The web client id is
-    // read from google-services.json, created by `flutterfire configure`.
+    // Android: native Credential Manager account picker. Passing the Firebase
+    // Web OAuth client ID ensures Credential Manager works even if R8 shrinks
+    // the generated `default_web_client_id` string resource.
     final google = GoogleSignIn.instance;
     if (!_googleInitialized) {
-      await google.initialize();
+      await google.initialize(
+        serverClientId:
+            '646014011753-ce1qrvfd3dgreskeb29pdji5bqn1uulj.apps.googleusercontent.com',
+      );
       _googleInitialized = true;
     }
     final account = await google.authenticate();
