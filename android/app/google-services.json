@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "646014011753",
+    "project_id": "baibills",
+    "storage_bucket": "baibills.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:646014011753:android:ac18cedb4b619088c655f8",
+        "android_client_info": {
+          "package_name": "com.baibills.bai_bills"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "646014011753-64r2gld7dqd4m9afbvgv0jb6tcc9dnkv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.baibills.bai_bills",
+            "certificate_hash": "3a2b2db8cd874693297e44384852d787ec3c3ee2"
+          }
+        },
+        {
+          "client_id": "646014011753-ce1qrvfd3dgreskeb29pdji5bqn1uulj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFLBvm9Ys4w8swDUERZfJQxnplypTfgqg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "646014011753-ce1qrvfd3dgreskeb29pdji5bqn1uulj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
