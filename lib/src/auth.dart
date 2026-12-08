@@ -5,6 +5,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../firebase_options.dart';
 
 class AppUser {
@@ -12,12 +14,25 @@ class AppUser {
     required this.id,
     required this.name,
     required this.email,
+    this.phone = '',
+    this.household = '',
     this.demo = false,
   });
   final String id;
   final String name;
   final String email;
+  final String phone;
+  final String household;
   final bool demo;
+
+  AppUser copyWith({String? name, String? phone, String? household}) => AppUser(
+    id: id,
+    name: name ?? this.name,
+    email: email,
+    phone: phone ?? this.phone,
+    household: household ?? this.household,
+    demo: demo,
+  );
 
   String get firstName {
     final source = name.trim().isNotEmpty
@@ -46,6 +61,12 @@ abstract class AuthService {
   Future<void> register(String name, String email, String password);
   Future<void> signInWithGoogle();
   Future<void> resetPassword(String email);
+  Future<void> updateProfile({
+    required String name,
+    String phone = '',
+    String household = '',
+  });
+  Future<void> loadProfileDetails() async {}
   Future<void> signOut();
   Future<void> deleteAccount();
 
@@ -68,24 +89,64 @@ abstract class AuthService {
 class FirebaseAuthService implements AuthService {
   FirebaseAuthService(this._auth);
   final FirebaseAuth _auth;
+  final _profileController = StreamController<AppUser?>.broadcast();
+  final Map<String, ({String phone, String household})> _details = {};
   bool _googleInitialized = false;
+
+  static String _phoneKey(String uid) => 'baibills.profile.$uid.phone';
+  static String _householdKey(String uid) => 'baibills.profile.$uid.household';
 
   @override
   bool get cloudReady => true;
 
-  AppUser? _map(User? user) => user == null
-      ? null
-      : AppUser(
-          id: user.uid,
-          name: user.displayName ?? '',
-          email: user.email ?? '',
-        );
+  AppUser? _map(User? user) {
+    if (user == null) return null;
+    final extra = _details[user.uid];
+    return AppUser(
+      id: user.uid,
+      name: user.displayName ?? '',
+      email: user.email ?? '',
+      phone: extra?.phone ?? '',
+      household: extra?.household ?? '',
+    );
+  }
 
   @override
   AppUser? get current => _map(_auth.currentUser);
 
   @override
-  Stream<AppUser?> get changes => _auth.userChanges().map(_map);
+  Stream<AppUser?> get changes {
+    late final StreamController<AppUser?> controller;
+    StreamSubscription<User?>? authSub;
+    StreamSubscription<AppUser?>? profileSub;
+    controller = StreamController<AppUser?>.broadcast(
+      onListen: () {
+        authSub = _auth.userChanges().listen(
+          (u) => controller.add(_map(u)),
+          onError: controller.addError,
+        );
+        profileSub = _profileController.stream.listen(controller.add);
+      },
+      onCancel: () async {
+        await authSub?.cancel();
+        await profileSub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Future<void> loadProfileDetails() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final phone = prefs.getString(_phoneKey(user.uid)) ?? '';
+      final household = prefs.getString(_householdKey(user.uid)) ?? '';
+      _details[user.uid] = (phone: phone, household: household);
+      _profileController.add(_map(user));
+    } catch (_) {}
+  }
 
   Future<void> _guard(Future<void> Function() action) async {
     try {
@@ -153,6 +214,30 @@ class FirebaseAuthService implements AuthService {
   @override
   Future<void> resetPassword(String email) =>
       _guard(() => _auth.sendPasswordResetEmail(email: email.trim()));
+
+  @override
+  Future<void> updateProfile({
+    required String name,
+    String phone = '',
+    String household = '',
+  }) => _guard(() async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    final cleanName = name.trim();
+    if (cleanName.isNotEmpty && cleanName != (user.displayName ?? '')) {
+      await user.updateDisplayName(cleanName);
+      await user.reload();
+    }
+    final cleanPhone = phone.trim();
+    final cleanHousehold = household.trim();
+    _details[user.uid] = (phone: cleanPhone, household: cleanHousehold);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_phoneKey(user.uid), cleanPhone);
+      await prefs.setString(_householdKey(user.uid), cleanHousehold);
+    } catch (_) {}
+    _profileController.add(_map(_auth.currentUser));
+  });
 
   @override
   Future<void> signOut() async {
@@ -237,6 +322,26 @@ class DemoAuthService implements AuthService {
   Future<void> signInWithGoogle() async => throw _notReady;
   @override
   Future<void> resetPassword(String email) async => throw _notReady;
+
+  @override
+  Future<void> updateProfile({
+    required String name,
+    String phone = '',
+    String household = '',
+  }) async {
+    final user = _current;
+    if (user == null) return;
+    final cleanName = name.trim();
+    _current = user.copyWith(
+      name: cleanName.isEmpty ? user.name : cleanName,
+      phone: phone.trim(),
+      household: household.trim(),
+    );
+    _controller.add(_current);
+  }
+
+  @override
+  Future<void> loadProfileDetails() async {}
 
   @override
   Future<void> startDemo() async {

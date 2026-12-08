@@ -9,7 +9,8 @@ household bills in Philippine pesos.
 - Record payment: actual amount, date, method (Cash, E-wallet, Bank,
   Payment Center), Undo; monthly bills roll to the next month automatically
 - History grouped by month with category filters
-- Reminders tab: notification settings, schedule overview, and offline alerts (Android)
+- Reminders tab: notification settings, scheduled alerts, and offline reminders (Android)
+- Account sheet: editable profile info, appearance theme, and account controls
 - Per-account local SQLite storage on Android
 
 Until Firebase is configured, the app offers an offline demo mode with sample

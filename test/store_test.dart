@@ -66,7 +66,11 @@ void main() {
     expect(reminderTime(bill, now), DateTime(2026, 6, 7, 8));
     expect(reminderTime(bill, DateTime(2026, 6, 8)), isNull);
     expect(reminderTime(bill.copyWith(paymentId: 'x'), now), isNull);
-    expect(reminderBody(bill), 'Rent bill of ₱8,500 is due in 3 days.');
+    expect(reminderTitle(bill), 'Upcoming bill: Rent');
+    expect(
+      reminderBody(bill),
+      '₱8,500 is due in 3 days (Jun 10). Tap to view or record your payment.',
+    );
   });
 
   test(
@@ -186,49 +190,103 @@ void main() {
     expect((await repo.load('alice')).bills.single.name, 'Alice rent');
   });
 
-  test('deleteBill rejects missing bills and reminder failures do not block saves', () async {
-    final store = BillStore(
-      repository: MemoryBillRepository(),
-      reminders: _ThrowingReminders(),
-    );
-    await store.open('alice');
-    final bill = makeBill(name: 'Internet');
-    await store.saveBill(bill);
-    expect(store.bills.single.name, 'Internet');
+  test(
+    'deleteBill rejects missing bills and reminder failures do not block saves',
+    () async {
+      final store = BillStore(
+        repository: MemoryBillRepository(),
+        reminders: _ThrowingReminders(),
+      );
+      await store.open('alice');
+      final bill = makeBill(name: 'Internet');
+      await store.saveBill(bill);
+      expect(store.bills.single.name, 'Internet');
 
-    await store.deleteBill(bill);
-    expect(store.bills, isEmpty);
-    await expectLater(store.deleteBill(bill), throwsStateError);
-  });
+      await store.deleteBill(bill);
+      expect(store.bills, isEmpty);
+      await expectLater(store.deleteBill(bill), throwsStateError);
+    },
+  );
 
-  test('failed storage load clears loading and records error for retry', () async {
-    final repo = _FlakyLoadRepository();
-    final store = BillStore(repository: repo, reminders: NoopReminders());
-    await store.open('alice');
-    expect(store.loading, isFalse);
-    expect(store.error, isNotNull);
+  test(
+    'failed storage load clears loading and records error for retry',
+    () async {
+      final repo = _FlakyLoadRepository();
+      final store = BillStore(repository: repo, reminders: NoopReminders());
+      await store.open('alice');
+      expect(store.loading, isFalse);
+      expect(store.error, isNotNull);
 
-    repo.shouldFail = false;
-    await store.open('alice');
-    expect(store.loading, isFalse);
-    expect(store.error, isNull);
-  });
-  test('derived caches refresh when clock crosses midnight or bills mutate', () async {
-    var current = DateTime(2026, 5, 20, 23);
+      repo.shouldFail = false;
+      await store.open('alice');
+      expect(store.loading, isFalse);
+      expect(store.error, isNull);
+    },
+  );
+  test(
+    'derived caches refresh when clock crosses midnight or bills mutate',
+    () async {
+      var current = DateTime(2026, 5, 20, 23);
+      final store = BillStore(
+        repository: MemoryBillRepository(),
+        reminders: NoopReminders(),
+        clock: () => current,
+      );
+      await store.open('alice');
+      await store.saveBill(
+        makeBill(name: 'Due Tomorrow', due: DateTime(2026, 5, 21)),
+      );
+      expect(store.dueThisWeek, hasLength(1));
+      expect(store.overdue, isEmpty);
+
+      // Advance clock by 2 days so the same bill moves from soon -> overdue.
+      current = DateTime(2026, 5, 22, 9);
+      expect(store.overdue, hasLength(1));
+      expect(store.dueThisWeek, isEmpty);
+    },
+  );
+
+  test('saveBill rejects duplicate name and due date cleanly', () async {
     final store = BillStore(
       repository: MemoryBillRepository(),
       reminders: NoopReminders(),
-      clock: () => current,
     );
     await store.open('alice');
-    await store.saveBill(makeBill(name: 'Due Tomorrow', due: DateTime(2026, 5, 21)));
-    expect(store.dueThisWeek, hasLength(1));
-    expect(store.overdue, isEmpty);
+    final first = makeBill(name: 'Davao Light', due: DateTime(2026, 5, 25));
+    await store.saveBill(first);
 
-    // Advance clock by 2 days so the same bill moves from soon -> overdue.
-    current = DateTime(2026, 5, 22, 9);
-    expect(store.overdue, hasLength(1));
-    expect(store.dueThisWeek, isEmpty);
+    // Same name (different casing/spacing) and same due date throws StateError.
+    final dup = makeBill(name: ' davao light ', due: DateTime(2026, 5, 25));
+    await expectLater(store.saveBill(dup), throwsStateError);
+    expect(store.bills, hasLength(1));
+
+    // Different due date succeeds, and editing the same bill succeeds.
+    await store.saveBill(
+      makeBill(name: 'Davao Light', due: DateTime(2026, 6, 25)),
+    );
+    await store.saveBill(first.copyWith(amountCentavos: 310000));
+    expect(store.bills, hasLength(2));
+  });
+
+  test('undoPayment is safe if called twice rapidly', () async {
+    final store = BillStore(
+      repository: MemoryBillRepository(),
+      reminders: NoopReminders(),
+      clock: () => DateTime(2026, 1, 20),
+    );
+    await store.open('alice');
+    final bill = makeBill(repeat: false);
+    await store.saveBill(bill);
+    final receipt = await store.recordPayment(
+      bill,
+      amountCentavos: 10000,
+      paidOn: DateTime(2026, 1, 20),
+      method: 'Cash',
+    );
+    await store.undoPayment(receipt);
+    await store.undoPayment(receipt);
+    expect(store.bills.single.isPaid, isFalse);
+    expect(store.payments, isEmpty);
   });
 }
 

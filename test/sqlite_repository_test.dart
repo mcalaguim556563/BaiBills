@@ -69,19 +69,19 @@ void main() {
       method: 'Cash',
       createdAt: DateTime.utc(2026, 5, 31, 9),
     );
-    await repo.recordPayment('alice', paid, payment2, nextCycle, const [], const []);
+    await repo.recordPayment(
+      'alice',
+      paid,
+      payment2,
+      nextCycle,
+      const [],
+      const [],
+    );
     var loaded = await repo.load('alice');
     expect(loaded.bills.map((b) => b.id).toList(), ['b3', 'b4']);
     expect(loaded.payments.single.id, 'p2');
 
-    await repo.undoPayment(
-      'alice',
-      unpaid,
-      'p2',
-      'b4',
-      const [],
-      const [],
-    );
+    await repo.undoPayment('alice', unpaid, 'p2', 'b4', const [], const []);
     loaded = await repo.load('alice');
     expect(loaded.bills.single.id, 'b3');
     expect(loaded.bills.single.isPaid, isFalse);

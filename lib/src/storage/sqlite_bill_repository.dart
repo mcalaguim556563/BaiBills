@@ -110,11 +110,10 @@ class SqliteBillRepository extends BillRepository {
     List<Payment> allPayments,
   ) async {
     final db = await _db;
-    await db.insert(
-      'bills',
-      {...bill.toMap(), 'owner': owner},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('bills', {
+      ...bill.toMap(),
+      'owner': owner,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   @override
@@ -143,23 +142,20 @@ class SqliteBillRepository extends BillRepository {
   ) async {
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.insert(
-        'bills',
-        {...paidBill.toMap(), 'owner': owner},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('bills', {
+        ...paidBill.toMap(),
+        'owner': owner,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       if (nextCycle != null) {
-        await txn.insert(
-          'bills',
-          {...nextCycle.toMap(), 'owner': owner},
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('bills', {
+          ...nextCycle.toMap(),
+          'owner': owner,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
-      await txn.insert(
-        'payments',
-        {...payment.toMap(), 'owner': owner},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('payments', {
+        ...payment.toMap(),
+        'owner': owner,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
 
@@ -174,11 +170,10 @@ class SqliteBillRepository extends BillRepository {
   ) async {
     final db = await _db;
     await db.transaction((txn) async {
-      await txn.insert(
-        'bills',
-        {...restoredBill.toMap(), 'owner': owner},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('bills', {
+        ...restoredBill.toMap(),
+        'owner': owner,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       if (removeNextCycleId != null) {
         await txn.delete(
           'bills',
