@@ -8,9 +8,12 @@ import 'src/ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final auth = await AuthService.create();
-  final reminders = await Reminders.create();
-  final theme = await ThemeController.load();
+  final authFuture = AuthService.create();
+  final remindersFuture = Reminders.create();
+  final themeFuture = ThemeController.load();
+  final auth = await authFuture;
+  final reminders = await remindersFuture;
+  final theme = await themeFuture;
   runApp(
     BaiBillsApp(
       auth: auth,

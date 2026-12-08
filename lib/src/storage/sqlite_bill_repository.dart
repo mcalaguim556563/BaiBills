@@ -5,7 +5,7 @@ import '../models.dart';
 import 'bill_repository.dart';
 
 /// On-device SQLite storage (Android), scoped by the signed-in account id.
-class SqliteBillRepository implements BillRepository {
+class SqliteBillRepository extends BillRepository {
   SqliteBillRepository({DatabaseFactory? factory, String? path})
     : _factory = factory,
       _path = path;
@@ -99,6 +99,98 @@ class SqliteBillRepository implements BillRepository {
         batch.insert('payments', {...payment.toMap(), 'owner': owner});
       }
       await batch.commit(noResult: true);
+    });
+  }
+
+  @override
+  Future<void> saveBill(
+    String owner,
+    Bill bill,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) async {
+    final db = await _db;
+    await db.insert(
+      'bills',
+      {...bill.toMap(), 'owner': owner},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  @override
+  Future<void> deleteBill(
+    String owner,
+    String billId,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) async {
+    final db = await _db;
+    await db.delete(
+      'bills',
+      where: 'owner = ? AND id = ?',
+      whereArgs: [owner, billId],
+    );
+  }
+
+  @override
+  Future<void> recordPayment(
+    String owner,
+    Bill paidBill,
+    Payment payment,
+    Bill? nextCycle,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'bills',
+        {...paidBill.toMap(), 'owner': owner},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      if (nextCycle != null) {
+        await txn.insert(
+          'bills',
+          {...nextCycle.toMap(), 'owner': owner},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await txn.insert(
+        'payments',
+        {...payment.toMap(), 'owner': owner},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
+  @override
+  Future<void> undoPayment(
+    String owner,
+    Bill restoredBill,
+    String paymentId,
+    String? removeNextCycleId,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'bills',
+        {...restoredBill.toMap(), 'owner': owner},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      if (removeNextCycleId != null) {
+        await txn.delete(
+          'bills',
+          where: 'owner = ? AND id = ? AND payment_id IS NULL',
+          whereArgs: [owner, removeNextCycleId],
+        );
+      }
+      await txn.delete(
+        'payments',
+        where: 'owner = ? AND id = ?',
+        whereArgs: [owner, paymentId],
+      );
     });
   }
 

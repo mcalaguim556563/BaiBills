@@ -216,8 +216,11 @@ String peso(int centavos) {
   return buffer.toString();
 }
 
-String amountInput(int centavos) =>
-    '${centavos ~/ 100}.${(centavos % 100).toString().padLeft(2, '0')}';
+String amountInput(int centavos) {
+  final whole = centavos ~/ 100;
+  final cents = centavos % 100;
+  return cents == 0 ? '$whole' : '$whole.${cents.toString().padLeft(2, '0')}';
+}
 
 const monthNames = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', //

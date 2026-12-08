@@ -21,9 +21,42 @@ abstract class BillRepository {
     List<Bill> bills,
     List<Payment> payments,
   );
+
+  /// Incremental mutations default to [replaceAll] for single-blob stores.
+  Future<void> saveBill(
+    String owner,
+    Bill bill,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) => replaceAll(owner, allBills, allPayments);
+
+  Future<void> deleteBill(
+    String owner,
+    String billId,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) => replaceAll(owner, allBills, allPayments);
+
+  Future<void> recordPayment(
+    String owner,
+    Bill paidBill,
+    Payment payment,
+    Bill? nextCycle,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) => replaceAll(owner, allBills, allPayments);
+
+  Future<void> undoPayment(
+    String owner,
+    Bill restoredBill,
+    String paymentId,
+    String? removeNextCycleId,
+    List<Bill> allBills,
+    List<Payment> allPayments,
+  ) => replaceAll(owner, allBills, allPayments);
 }
 
-class MemoryBillRepository implements BillRepository {
+class MemoryBillRepository extends BillRepository {
   final _data = <String, BillData>{};
 
   @override
@@ -39,7 +72,7 @@ class MemoryBillRepository implements BillRepository {
 }
 
 /// Browser storage for the web preview. Android uses SQLite.
-class PrefsBillRepository implements BillRepository {
+class PrefsBillRepository extends BillRepository {
   String _key(String owner) => 'baibills.v1.$owner';
 
   @override

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth.dart';
 import 'bill_store.dart';
@@ -130,6 +131,7 @@ class _LaunchGateState extends State<_LaunchGate>
   );
 
   bool _done = false;
+  bool _promptedPermission = false;
 
   @override
   void initState() {
@@ -137,9 +139,62 @@ class _LaunchGateState extends State<_LaunchGate>
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed && mounted) {
         setState(() => _done = true);
+        _askNotificationsOnce();
       }
     });
     _controller.forward();
+  }
+
+  Future<void> _askNotificationsOnce() async {
+    if (_promptedPermission) return;
+    _promptedPermission = true;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    final store = context.read<BillStore>();
+    if (!store.reminders.supported) return;
+    if (await store.reminders.hasPermission()) return;
+
+    final granted = await store.reminders.requestPermission();
+    if (!mounted) return;
+    if (granted) {
+      if (store.owner != null) await store.rescheduleAll();
+      return;
+    }
+
+    const skipKey = 'baibills.skipped_notif_prompt';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(skipKey) == true) return;
+    } catch (_) {}
+    if (!mounted) return;
+
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Allow bill reminders'),
+        content: const Text(
+          'Turn on notifications in phone settings so BaiBills can alert you before your bills are due.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Open settings'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) {
+      await store.reminders.openSettings();
+    } else if (open == false) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(skipKey, true);
+      } catch (_) {}
+    }
   }
 
   @override
@@ -147,6 +202,9 @@ class _LaunchGateState extends State<_LaunchGate>
     super.didChangeDependencies();
     if (!_done && MediaQuery.disableAnimationsOf(context)) {
       _done = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _askNotificationsOnce(),
+      );
     }
   }
 

@@ -94,13 +94,10 @@ class FirebaseAuthService implements AuthService {
       throw AuthFailure(_message(error.code));
     } on GoogleSignInException catch (error) {
       throw AuthFailure(switch (error.code) {
-        GoogleSignInExceptionCode.canceled =>
-          'Google sign-in was cancelled. If you picked an account, check the '
-              'SHA-1/SHA-256 fingerprints in Firebase.',
+        GoogleSignInExceptionCode.canceled => 'Google sign-in was cancelled.',
         GoogleSignInExceptionCode.clientConfigurationError =>
-          'Google sign-in is not configured for this app yet (Firebase / '
-              'google-services.json).',
-        _ => 'Google sign-in failed. Please try again.',
+          'Google sign-in is unavailable right now. Please sign in with email instead.',
+        _ => 'Google sign-in did not finish. Please try again.',
       });
     }
   }
@@ -132,11 +129,15 @@ class FirebaseAuthService implements AuthService {
       await _auth.signInWithPopup(GoogleAuthProvider()..addScope('email'));
       return;
     }
-    // Android: native Credential Manager account picker. The web client id is
-    // read from google-services.json, created by `flutterfire configure`.
+    // Android: native Credential Manager account picker. Passing the Firebase
+    // Web OAuth client ID ensures Credential Manager works even if R8 shrinks
+    // the generated `default_web_client_id` string resource.
     final google = GoogleSignIn.instance;
     if (!_googleInitialized) {
-      await google.initialize();
+      await google.initialize(
+        serverClientId:
+            '646014011753-ce1qrvfd3dgreskeb29pdji5bqn1uulj.apps.googleusercontent.com',
+      );
       _googleInitialized = true;
     }
     final account = await google.authenticate();
@@ -224,7 +225,7 @@ class DemoAuthService implements AuthService {
   Stream<AppUser?> get changes => _controller.stream;
 
   static const _notReady = AuthFailure(
-    'Accounts aren’t connected in this build yet. Try the demo below.',
+    'Account sign-in is turned off in offline preview mode. Tap Try the demo below.',
   );
 
   @override

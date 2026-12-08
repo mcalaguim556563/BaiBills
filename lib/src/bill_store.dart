@@ -28,7 +28,8 @@ class MonthSummary {
   /// Estimates of unpaid bills.
   final int remaining;
   int get settled => bills.where((b) => b.isPaid).length;
-  double get progress => totalDue == 0 ? 0 : (totalDue - remaining) / totalDue;
+  double get progress =>
+      totalDue == 0 ? 0 : ((totalDue - remaining) / totalDue).clamp(0.0, 1.0);
 }
 
 /// Business rules and the single source of truth for one signed-in account.
@@ -46,15 +47,26 @@ class BillStore extends ChangeNotifier {
 
   String? _owner;
   bool _loading = false;
+  String? _error;
   List<Bill> _bills = const [];
   List<Payment> _payments = const [];
+  int _rev = 0;
+
+  DateTime? _cacheDay;
+  int _cacheRev = -1;
+  List<Bill> _unpaidCache = const [];
+  List<Bill> _overdueCache = const [];
+  List<Bill> _dueThisWeekCache = const [];
+  int _monthCacheRev = -1;
+  final Map<int, MonthSummary> _monthCache = {};
 
   String? get owner => _owner;
   bool get loading => _loading;
+  String? get error => _error;
   DateTime get now => _clock();
   DateTime get today => dateOnly(now);
-  List<Bill> get bills => List.unmodifiable(_bills);
-  List<Payment> get payments => List.unmodifiable(_payments);
+  List<Bill> get bills => _bills;
+  List<Payment> get payments => _payments;
 
   Bill? billById(String id) {
     for (final bill in _bills) {
@@ -64,34 +76,60 @@ class BillStore extends ChangeNotifier {
   }
 
   Future<void> open(String owner, {bool seedSamples = false}) async {
-    if (_owner == owner) return;
+    if (_owner == owner && _error == null) return;
     _owner = owner;
     _loading = true;
+    _error = null;
     _bills = const [];
     _payments = const [];
     notifyListeners();
-    var data = await repository.load(owner);
-    if (_owner != owner) return;
-    if (seedSamples && data.bills.isEmpty && data.payments.isEmpty) {
-      data = sampleData(today);
-      await repository.replaceAll(owner, data.bills, data.payments);
+    try {
+      var data = await repository.load(owner);
+      if (_owner != owner) return;
+      if (seedSamples && data.bills.isEmpty && data.payments.isEmpty) {
+        data = sampleData(today);
+        await repository.replaceAll(owner, data.bills, data.payments);
+      }
+      _bills = List.unmodifiable(data.bills);
+      _payments = List.unmodifiable(data.payments);
+      _invalidateCache();
+    } catch (error) {
+      if (_owner != owner) return;
+      _error = 'Could not load your saved bills. Please try again.';
+      debugPrint('BaiBills load error: $error');
+    } finally {
+      if (_owner == owner) {
+        _loading = false;
+        notifyListeners();
+      }
     }
-    _bills = data.bills;
-    _payments = data.payments;
-    _loading = false;
-    notifyListeners();
-    await reminders.cancelAll();
-    for (final bill in _bills) {
-      await reminders.schedule(bill, now);
+    if (_owner == owner && _error == null) {
+      await rescheduleAll();
     }
+  }
+
+  Future<void> _safely(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      debugPrint('BaiBills reminder error: $error');
+    }
+  }
+
+  Future<void> rescheduleAll() async {
+    await _safely(reminders.cancelAll);
+    await _safely(() => reminders.scheduleBatch(_bills, now));
   }
 
   /// Signing out removes this account's data from memory and its reminders.
   Future<void> close() async {
-    await reminders.cancelAll();
+    await _safely(reminders.cancelAll);
     _owner = null;
+    _loading = false;
+    _error = null;
     _bills = const [];
     _payments = const [];
+    _invalidateCache();
     notifyListeners();
   }
 
@@ -104,16 +142,28 @@ class BillStore extends ChangeNotifier {
     await close();
   }
 
-  Future<void> _commit(List<Bill> bills, List<Payment> payments) async {
-    final owner = _owner;
-    if (owner == null) throw StateError('Sign in first.');
-    await repository.replaceAll(owner, bills, payments);
-    _bills = bills;
-    _payments = payments;
+  void _invalidateCache() {
+    _rev++;
+    _cacheRev = -1;
+    _monthCacheRev = -1;
+    _monthCache.clear();
+  }
+
+  void _applyState(List<Bill> bills, List<Payment> payments) {
+    _bills = List.unmodifiable(bills);
+    _payments = List.unmodifiable(payments);
+    _invalidateCache();
     notifyListeners();
   }
 
+  String _requireOwner() {
+    final owner = _owner;
+    if (owner == null) throw StateError('Sign in first.');
+    return owner;
+  }
+
   Future<void> saveBill(Bill bill) async {
+    final owner = _requireOwner();
     final index = _bills.indexWhere((b) => b.id == bill.id);
     final next = List.of(_bills);
     if (index < 0) {
@@ -121,24 +171,30 @@ class BillStore extends ChangeNotifier {
     } else {
       next[index] = bill;
     }
-    await _commit(next, _payments);
-    await reminders.schedule(bill, now);
+    await repository.saveBill(owner, bill, next, _payments);
+    _applyState(next, _payments);
+    await _safely(() => reminders.schedule(bill, now));
   }
 
   Future<DeletedBill> deleteBill(Bill bill) async {
+    final owner = _requireOwner();
     final index = _bills.indexWhere((b) => b.id == bill.id);
+    if (index < 0) throw StateError('This bill no longer exists.');
     final next = List.of(_bills)..removeAt(index);
-    await _commit(next, _payments);
-    await reminders.cancel(bill);
+    await repository.deleteBill(owner, bill.id, next, _payments);
+    _applyState(next, _payments);
+    await _safely(() => reminders.cancel(bill));
     return DeletedBill(bill, index);
   }
 
   Future<void> restoreBill(DeletedBill deleted) async {
+    final owner = _requireOwner();
     if (billById(deleted.bill.id) != null) return;
     final next = List.of(_bills)
       ..insert(deleted.index.clamp(0, _bills.length), deleted.bill);
-    await _commit(next, _payments);
-    await reminders.schedule(deleted.bill, now);
+    await repository.saveBill(owner, deleted.bill, next, _payments);
+    _applyState(next, _payments);
+    await _safely(() => reminders.schedule(deleted.bill, now));
   }
 
   /// Records a payment made outside BaiBills, settles the cycle, and creates
@@ -149,6 +205,7 @@ class BillStore extends ChangeNotifier {
     required DateTime paidOn,
     required String method,
   }) async {
+    final owner = _requireOwner();
     final current = billById(bill.id);
     if (current == null) throw StateError('This bill no longer exists.');
     if (current.isPaid) throw StateError('This bill is already paid.');
@@ -169,18 +226,30 @@ class BillStore extends ChangeNotifier {
           b.dueDate.isAfter(current.dueDate),
     );
     final nextCycle = hasLater ? null : current.nextCycle();
+    final paidBill = current.copyWith(paymentId: payment.id);
     final bills = [
-      for (final b in _bills)
-        b.id == current.id ? current.copyWith(paymentId: payment.id) : b,
+      for (final b in _bills) b.id == current.id ? paidBill : b,
       ?nextCycle,
     ];
-    await _commit(bills, [..._payments, payment]);
-    await reminders.cancel(current);
-    if (nextCycle != null) await reminders.schedule(nextCycle, now);
+    final payments = [..._payments, payment];
+    await repository.recordPayment(
+      owner,
+      paidBill,
+      payment,
+      nextCycle,
+      bills,
+      payments,
+    );
+    _applyState(bills, payments);
+    await _safely(() => reminders.cancel(current));
+    if (nextCycle != null) {
+      await _safely(() => reminders.schedule(nextCycle, now));
+    }
     return PaymentReceipt(current, payment, nextCycle);
   }
 
   Future<void> undoPayment(PaymentReceipt receipt) async {
+    final owner = _requireOwner();
     final next = receipt.nextCycle;
     final bills = [
       for (final b in _bills)
@@ -193,12 +262,28 @@ class BillStore extends ChangeNotifier {
       for (final p in _payments)
         if (p.id != receipt.payment.id) p,
     ];
-    await _commit(bills, payments);
-    if (next != null) await reminders.cancel(next);
-    await reminders.schedule(receipt.before, now);
+    await repository.undoPayment(
+      owner,
+      receipt.before,
+      receipt.payment.id,
+      next?.id,
+      bills,
+      payments,
+    );
+    _applyState(bills, payments);
+    if (next != null) await _safely(() => reminders.cancel(next));
+    await _safely(() => reminders.schedule(receipt.before, now));
   }
 
   MonthSummary month(DateTime month) {
+    if (_monthCacheRev != _rev) {
+      _monthCache.clear();
+      _monthCacheRev = _rev;
+    }
+    final key = month.year * 12 + month.month;
+    final cached = _monthCache[key];
+    if (cached != null) return cached;
+
     final bills =
         _bills
             .where(
@@ -212,22 +297,64 @@ class BillStore extends ChangeNotifier {
     final paid = _payments
         .where((p) => ids.contains(p.billId))
         .fold(0, (sum, p) => sum + p.amountCentavos);
-    final total = bills.fold(0, (sum, b) => sum + b.amountCentavos);
-    final remaining = bills
-        .where((b) => !b.isPaid)
-        .fold(0, (sum, b) => sum + b.amountCentavos);
-    return MonthSummary(bills, total, paid, remaining);
+    var total = 0;
+    var remaining = 0;
+    for (final b in bills) {
+      total += b.amountCentavos;
+      if (!b.isPaid) remaining += b.amountCentavos;
+    }
+    final summary = MonthSummary(
+      List.unmodifiable(bills),
+      total,
+      paid,
+      remaining,
+    );
+    _monthCache[key] = summary;
+    return summary;
   }
 
-  List<Bill> get unpaid =>
-      _bills.where((b) => !b.isPaid).toList()
-        ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+  void _ensureDueCaches() {
+    final day = today;
+    if (_cacheRev == _rev && _cacheDay == day) return;
+    final unpaid = <Bill>[];
+    for (final b in _bills) {
+      if (!b.isPaid) unpaid.add(b);
+    }
+    unpaid.sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    final overdue = <Bill>[];
+    final soon = <Bill>[];
+    for (final b in unpaid) {
+      switch (dueState(b, day)) {
+        case DueState.overdue:
+          overdue.add(b);
+        case DueState.soon:
+          soon.add(b);
+        case DueState.later:
+        case DueState.paid:
+          break;
+      }
+    }
+    _unpaidCache = List.unmodifiable(unpaid);
+    _overdueCache = List.unmodifiable(overdue);
+    _dueThisWeekCache = List.unmodifiable(soon);
+    _cacheDay = day;
+    _cacheRev = _rev;
+  }
 
-  List<Bill> get overdue =>
-      unpaid.where((b) => dueState(b, today) == DueState.overdue).toList();
+  List<Bill> get unpaid {
+    _ensureDueCaches();
+    return _unpaidCache;
+  }
 
-  List<Bill> get dueThisWeek =>
-      unpaid.where((b) => dueState(b, today) == DueState.soon).toList();
+  List<Bill> get overdue {
+    _ensureDueCaches();
+    return _overdueCache;
+  }
+
+  List<Bill> get dueThisWeek {
+    _ensureDueCaches();
+    return _dueThisWeekCache;
+  }
 }
 
 BillData sampleData(DateTime today) {
