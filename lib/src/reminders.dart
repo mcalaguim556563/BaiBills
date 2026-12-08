@@ -33,8 +33,6 @@ abstract class Reminders {
   Future<bool> requestExactAlarms();
   Future<bool> openSettings();
   Future<ReminderDiagnostics> diagnostics();
-  Future<String?> sendTestNotification();
-  Future<String?> sendTestAlarm();
   Future<int?> scheduledCount();
   Future<void> schedule(Bill bill, DateTime now);
   Future<void> scheduleBatch(Iterable<Bill> bills, DateTime now) async {
@@ -68,10 +66,22 @@ DateTime? reminderTime(Bill bill, DateTime now) {
   return at.isAfter(now) ? at : null;
 }
 
+String reminderTitle(Bill bill) => switch (bill.reminderDays) {
+  0 => '${bill.name} is due today',
+  1 => '${bill.name} is due tomorrow',
+  _ => 'Upcoming bill: ${bill.name}',
+};
+
 String reminderBody(Bill bill) {
   final days = bill.reminderDays;
-  final when = days == 0 ? 'today' : 'in $days ${days == 1 ? 'day' : 'days'}';
-  return '${bill.name} bill of ${peso(bill.amountCentavos)} is due $when.';
+  final amount = peso(bill.amountCentavos);
+  final due = shortDate(bill.dueDate);
+  final duePhrase = switch (days) {
+    0 => 'due today ($due)',
+    1 => 'due tomorrow ($due)',
+    _ => 'due in $days days ($due)',
+  };
+  return '$amount is $duePhrase. Tap to view or record your payment.';
 }
 
 class NoopReminders implements Reminders {
@@ -98,10 +108,6 @@ class NoopReminders implements Reminders {
     exactAlarmsAllowed: true,
   );
   @override
-  Future<String?> sendTestNotification() async => null;
-  @override
-  Future<String?> sendTestAlarm() async => null;
-  @override
   Future<int?> scheduledCount() async => null;
   @override
   Future<void> schedule(Bill bill, DateTime now) async {}
@@ -119,30 +125,35 @@ class AndroidReminders implements Reminders {
   bool _channelEnsured = false;
 
   static const _channelId = 'bill_reminders_v6';
-  static const _testNotificationId = 0x7ffffffe;
-  static const _testAlarmId = 0x7ffffffd;
-  static final _vibration = Int64List.fromList([0, 350, 150, 350]);
+  static final _vibration = Int64List.fromList([0, 300, 140, 300]);
 
-  static final _details = NotificationDetails(
-    android: AndroidNotificationDetails(
-      _channelId,
-      'Bill reminders',
-      channelDescription: 'Reminders with sound before your bills are due',
-      icon: 'ic_stat_baibills',
-      importance: Importance.max,
-      priority: Priority.max,
-      playSound: true,
-      audioAttributesUsage: AudioAttributesUsage.notification,
-      enableVibration: true,
-      vibrationPattern: _vibration,
-      enableLights: true,
-      visibility: NotificationVisibility.public,
-      category: AndroidNotificationCategory.reminder,
-      onlyAlertOnce: false,
-      ticker: 'BaiBills bill reminder',
-      color: const Color(0xFF2E7D4F),
-    ),
-  );
+  NotificationDetails _detailsFor(Bill bill, String title, String body) =>
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          'Bill reminders',
+          channelDescription: 'Reminders before your bills are due',
+          icon: 'ic_stat_baibills',
+          subText: bill.category,
+          importance: Importance.max,
+          priority: Priority.max,
+          playSound: true,
+          audioAttributesUsage: AudioAttributesUsage.notification,
+          enableVibration: true,
+          vibrationPattern: _vibration,
+          enableLights: true,
+          visibility: NotificationVisibility.public,
+          category: AndroidNotificationCategory.reminder,
+          onlyAlertOnce: false,
+          ticker: title,
+          styleInformation: BigTextStyleInformation(
+            body,
+            contentTitle: title,
+            summaryText: '${bill.category} · ${peso(bill.amountCentavos)}',
+          ),
+          color: const Color(0xFF2E7D4F),
+        ),
+      );
 
   Future<void> init() async {
     tzdata.initializeTimeZones();
@@ -255,55 +266,6 @@ class AndroidReminders implements Reminders {
   }
 
   @override
-  Future<String?> sendTestNotification() async {
-    try {
-      if (!await requestPermission()) return 'blocked';
-      await _ensureChannel(force: true);
-      await _plugin.cancel(id: _testNotificationId);
-      await _plugin.show(
-        id: _testNotificationId,
-        title: 'BaiBills notification test',
-        body: 'Notifications and sound are working on your phone.',
-        notificationDetails: _details,
-      );
-      try {
-        final active = await _plugin.getActiveNotifications();
-        final posted = active.any((n) => n.id == _testNotificationId);
-        if (!posted) return 'not_in_bar';
-      } catch (_) {}
-      return null;
-    } catch (error) {
-      return '$error';
-    }
-  }
-
-  @override
-  Future<String?> sendTestAlarm() async {
-    try {
-      if (!await requestPermission()) return 'blocked';
-      await _ensureChannel(force: true);
-      await _plugin.cancel(id: _testAlarmId);
-      final canExact = await canExactAlarms();
-      final scheduledAt = tz.TZDateTime.now(
-        tz.UTC,
-      ).add(const Duration(seconds: 5));
-      await _plugin.zonedSchedule(
-        id: _testAlarmId,
-        scheduledDate: scheduledAt,
-        notificationDetails: _details,
-        androidScheduleMode: canExact
-            ? AndroidScheduleMode.exactAllowWhileIdle
-            : AndroidScheduleMode.inexactAllowWhileIdle,
-        title: 'BaiBills reminder test',
-        body: 'Your scheduled bill reminders are ready.',
-      );
-      return null;
-    } catch (error) {
-      return '$error';
-    }
-  }
-
-  @override
   Future<int?> scheduledCount() async {
     final pending = await _plugin.pendingNotificationRequests();
     return pending.length;
@@ -345,15 +307,17 @@ class AndroidReminders implements Reminders {
 
   Future<void> _scheduleOne(Bill bill, DateTime at, bool canExact) {
     final scheduledAt = tz.TZDateTime.from(at.toUtc(), tz.UTC);
+    final title = reminderTitle(bill);
+    final body = reminderBody(bill);
     return _plugin.zonedSchedule(
       id: notificationId(bill.id),
       scheduledDate: scheduledAt,
-      notificationDetails: _details,
+      notificationDetails: _detailsFor(bill, title, body),
       androidScheduleMode: canExact
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle,
-      title: '${bill.name} is due soon',
-      body: reminderBody(bill),
+      title: title,
+      body: body,
       payload: bill.id,
     );
   }

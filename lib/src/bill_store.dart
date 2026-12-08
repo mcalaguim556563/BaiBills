@@ -75,6 +75,21 @@ class BillStore extends ChangeNotifier {
     return null;
   }
 
+  /// Returns an existing different bill with the same name and due date.
+  Bill? findDuplicate(Bill candidate) {
+    final targetName = candidate.name.trim().toLowerCase();
+    if (targetName.isEmpty) return null;
+    final targetDate = dateKey(candidate.dueDate);
+    for (final b in _bills) {
+      if (b.id != candidate.id &&
+          b.name.trim().toLowerCase() == targetName &&
+          dateKey(b.dueDate) == targetDate) {
+        return b;
+      }
+    }
+    return null;
+  }
+
   Future<void> open(String owner, {bool seedSamples = false}) async {
     if (_owner == owner && _error == null) return;
     _owner = owner;
@@ -164,6 +179,11 @@ class BillStore extends ChangeNotifier {
 
   Future<void> saveBill(Bill bill) async {
     final owner = _requireOwner();
+    if (findDuplicate(bill) != null) {
+      throw StateError(
+        '${bill.name.trim()} on ${shortDate(bill.dueDate)} already exists.',
+      );
+    }
     final index = _bills.indexWhere((b) => b.id == bill.id);
     final next = List.of(_bills);
     if (index < 0) {
@@ -190,6 +210,11 @@ class BillStore extends ChangeNotifier {
   Future<void> restoreBill(DeletedBill deleted) async {
     final owner = _requireOwner();
     if (billById(deleted.bill.id) != null) return;
+    if (findDuplicate(deleted.bill) != null) {
+      throw StateError(
+        '${deleted.bill.name} on ${shortDate(deleted.bill.dueDate)} was already re-added.',
+      );
+    }
     final next = List.of(_bills)
       ..insert(deleted.index.clamp(0, _bills.length), deleted.bill);
     await repository.saveBill(owner, deleted.bill, next, _payments);
@@ -208,7 +233,9 @@ class BillStore extends ChangeNotifier {
     final owner = _requireOwner();
     final current = billById(bill.id);
     if (current == null) throw StateError('This bill no longer exists.');
-    if (current.isPaid) throw StateError('This bill is already paid.');
+    if (current.isPaid || _payments.any((p) => p.billId == current.id)) {
+      throw StateError('This bill already has a recorded payment.');
+    }
     final payment = Payment(
       id: newId(),
       billId: current.id,

@@ -66,7 +66,11 @@ void main() {
     expect(reminderTime(bill, now), DateTime(2026, 6, 7, 8));
     expect(reminderTime(bill, DateTime(2026, 6, 8)), isNull);
     expect(reminderTime(bill.copyWith(paymentId: 'x'), now), isNull);
-    expect(reminderBody(bill), 'Rent bill of ₱8,500 is due in 3 days.');
+    expect(reminderTitle(bill), 'Upcoming bill: Rent');
+    expect(
+      reminderBody(bill),
+      '₱8,500 is due in 3 days (Jun 10). Tap to view or record your payment.',
+    );
   });
 
   test(
@@ -229,6 +233,26 @@ void main() {
     current = DateTime(2026, 5, 22, 9);
     expect(store.overdue, hasLength(1));
     expect(store.dueThisWeek, isEmpty);
+  });
+
+  test('saveBill rejects duplicate name and due date cleanly', () async {
+    final store = BillStore(
+      repository: MemoryBillRepository(),
+      reminders: NoopReminders(),
+    );
+    await store.open('alice');
+    final first = makeBill(name: 'Davao Light', due: DateTime(2026, 5, 25));
+    await store.saveBill(first);
+
+    // Same name (different casing/spacing) and same due date throws StateError.
+    final dup = makeBill(name: ' davao light ', due: DateTime(2026, 5, 25));
+    await expectLater(store.saveBill(dup), throwsStateError);
+    expect(store.bills, hasLength(1));
+
+    // Different due date succeeds, and editing the same bill succeeds.
+    await store.saveBill(makeBill(name: 'Davao Light', due: DateTime(2026, 6, 25)));
+    await store.saveBill(first.copyWith(amountCentavos: 310000));
+    expect(store.bills, hasLength(2));
   });
 }
 

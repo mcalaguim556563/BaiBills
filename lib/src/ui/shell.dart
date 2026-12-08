@@ -81,26 +81,49 @@ class _ShellState extends State<Shell> {
                   ),
                 ),
               )
-            : switch (_tab) {
-                0 => HomeTab(onOpenTab: (i) => setState(() => _tab = i)),
-                1 => const BillsTab(),
-                2 => const RemindersTab(),
-                _ => const HistoryTab(),
-              },
-      ),
-      floatingActionButton: _tab > 1 || loading || error != null
-          ? null
-          : FloatingActionButton(
-              tooltip: 'Add bill',
-              onPressed: () => openBillForm(context),
-              backgroundColor: p.green,
-              foregroundColor: Colors.white,
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
+            : AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, 0.02),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: switch (_tab) {
+                  0 => HomeTab(
+                    key: const ValueKey('tab-0'),
+                    onOpenTab: (i) => setState(() => _tab = i),
+                  ),
+                  1 => const BillsTab(key: ValueKey('tab-1')),
+                  2 => const RemindersTab(key: ValueKey('tab-2')),
+                  _ => const HistoryTab(key: ValueKey('tab-3')),
+                },
               ),
-              child: const Icon(Icons.add_rounded, size: 28),
-            ),
+      ),
+      floatingActionButton: AnimatedScale(
+        scale: _tab > 1 || loading || error != null ? 0.0 : 1.0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutBack,
+        child: _tab > 1 || loading || error != null
+            ? const SizedBox.shrink()
+            : FloatingActionButton(
+                tooltip: 'Add bill',
+                onPressed: () => openBillForm(context),
+                backgroundColor: p.green,
+                foregroundColor: Colors.white,
+                elevation: 2,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(Icons.add_rounded, size: 28),
+              ),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),

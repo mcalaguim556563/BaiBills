@@ -18,7 +18,6 @@ class RemindersTab extends StatefulWidget {
 class _RemindersTabState extends State<RemindersTab>
     with WidgetsBindingObserver {
   ReminderDiagnostics? _diag;
-  bool _testing = false;
 
   @override
   void initState() {
@@ -62,7 +61,7 @@ class _RemindersTabState extends State<RemindersTab>
       await store.rescheduleAll();
       await _refreshStatus();
       if (!mounted) return;
-      showMessage(context, 'Notifications and sound are now on.');
+      showMessage(context, 'Notifications are now enabled.');
       return;
     }
     await store.reminders.openSettings();
@@ -72,63 +71,6 @@ class _RemindersTabState extends State<RemindersTab>
     final store = context.read<BillStore>();
     await store.reminders.requestExactAlarms();
     await _refreshStatus(rescheduleIfAllowed: true);
-  }
-
-  Future<void> _runTest({required bool delayedAlarm}) async {
-    if (_testing) return;
-    setState(() => _testing = true);
-    final store = context.read<BillStore>();
-    final error = delayedAlarm
-        ? await store.reminders.sendTestAlarm()
-        : await store.reminders.sendTestNotification();
-    if (error == null) {
-      try {
-        await store.rescheduleAll();
-      } catch (_) {}
-    }
-    await _refreshStatus();
-    if (!mounted) return;
-    setState(() => _testing = false);
-
-    if (!store.reminders.supported) {
-      showMessage(
-        context,
-        'Notifications work when BaiBills is installed on Android.',
-      );
-      return;
-    }
-    if (error == 'blocked') {
-      showMessage(
-        context,
-        'Notifications are turned off for BaiBills.',
-        action: SnackBarAction(
-          label: 'Settings',
-          onPressed: () => store.reminders.openSettings(),
-        ),
-      );
-      return;
-    }
-    if (error == 'not_in_bar') {
-      showMessage(
-        context,
-        'Android hid the notification. Check Alerts & Pop-ups in Settings.',
-        action: SnackBarAction(
-          label: 'Settings',
-          onPressed: () => store.reminders.openSettings(),
-        ),
-      );
-      return;
-    }
-    if (error != null) {
-      showMessage(context, 'Could not send test alert: $error');
-      return;
-    }
-    showMessage(
-      context,
-      delayedAlarm
-          ? '5-second reminder set. Lock or minimize the app to test it.'
-          : 'Test notification sent.',
-    );
   }
 
   @override
@@ -217,7 +159,7 @@ class _RemindersTabState extends State<RemindersTab>
               const SizedBox(height: 8),
               Text(
                 !supported
-                    ? 'Install BaiBills on Android to get due-date notifications.'
+                    ? 'Install BaiBills on Android to receive due-date notifications.'
                     : !allowed
                     ? 'Turn on notifications so BaiBills can alert you before a bill is due.'
                     : channelMuted
@@ -227,46 +169,40 @@ class _RemindersTabState extends State<RemindersTab>
                     : 'Due-date reminders work offline on this phone.',
                 style: text.bodySmall,
               ),
-              const SizedBox(height: 14),
-              if (supported && !allowed) ...[
-                FilledButton.icon(
-                  onPressed: _allowNotifications,
-                  style: FilledButton.styleFrom(backgroundColor: p.green),
-                  icon: const Icon(Icons.notifications_active_outlined),
-                  label: const Text('Allow notifications & sound'),
-                ),
-                const SizedBox(height: 8),
-              ],
-              if (supported && !canExact) ...[
-                FilledButton.icon(
-                  onPressed: _allowExactAlarms,
-                  style: FilledButton.styleFrom(backgroundColor: p.green),
-                  icon: const Icon(Icons.alarm_on_rounded),
-                  label: const Text('Allow exact reminders'),
-                ),
-                const SizedBox(height: 8),
-              ],
-              OutlinedButton.icon(
-                onPressed: _testing
-                    ? null
-                    : () => _runTest(delayedAlarm: false),
-                icon: const Icon(Icons.notifications_active_outlined),
-                label: Text(
-                  _testing ? 'Sending...' : 'Test notification sound',
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _testing ? null : () => _runTest(delayedAlarm: true),
-                icon: const Icon(Icons.alarm_rounded),
-                label: const Text('Test 5-second reminder'),
-              ),
-              if (supported) ...[
-                const SizedBox(height: 4),
-                TextButton.icon(
+              if (supported && (!allowed || !canExact || channelMuted)) ...[
+                const SizedBox(height: 14),
+                if (!allowed) ...[
+                  FilledButton.icon(
+                    onPressed: _allowNotifications,
+                    style: FilledButton.styleFrom(backgroundColor: p.green),
+                    icon: const Icon(Icons.notifications_active_outlined),
+                    label: const Text('Allow notifications'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (!canExact) ...[
+                  FilledButton.icon(
+                    onPressed: _allowExactAlarms,
+                    style: FilledButton.styleFrom(backgroundColor: p.green),
+                    icon: const Icon(Icons.alarm_on_rounded),
+                    label: const Text('Allow exact reminders'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                OutlinedButton.icon(
                   onPressed: () => store.reminders.openSettings(),
                   icon: const Icon(Icons.settings_outlined, size: 18),
-                  label: const Text('Phone notification settings'),
+                  label: const Text('Notification settings'),
+                ),
+              ] else if (supported) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => store.reminders.openSettings(),
+                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    label: const Text('Notification settings'),
+                  ),
                 ),
               ],
             ],

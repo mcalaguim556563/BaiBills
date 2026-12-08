@@ -1,7 +1,7 @@
 name: bai_bills
 description: "BaiBills, a private home bills reminder for Filipino households."
 publish_to: 'none'
-version: 1.0.5+5
+version: 1.0.6+6
 
 environment:
   sdk: ^3.11.3

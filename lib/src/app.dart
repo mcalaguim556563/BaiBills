@@ -170,22 +170,38 @@ class _LaunchGateState extends State<_LaunchGate>
 
     final open = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Allow bill reminders'),
-        content: const Text(
-          'Turn on notifications in phone settings so BaiBills can alert you before your bills are due.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Not now'),
+      builder: (context) {
+        final p = BaiPalette.of(context);
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Open settings'),
+          icon: CircleAvatar(
+            radius: 26,
+            backgroundColor: p.mint,
+            child: Icon(
+              Icons.notifications_active_outlined,
+              color: p.greenDeep,
+              size: 26,
+            ),
           ),
-        ],
-      ),
+          title: const Text('Stay ahead of due dates'),
+          content: const Text(
+            'Turn on notifications in phone settings so BaiBills can alert you before your bills are due.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(backgroundColor: p.green),
+              child: const Text('Open settings'),
+            ),
+          ],
+        );
+      },
     );
     if (open == true) {
       await store.reminders.openSettings();

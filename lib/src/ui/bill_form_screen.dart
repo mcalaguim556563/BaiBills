@@ -8,9 +8,28 @@ import 'widgets.dart';
 
 Future<void> openBillForm(BuildContext context, {Bill? bill}) {
   return Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    PageRouteBuilder<void>(
       fullscreenDialog: true,
-      builder: (_) => BillFormScreen(original: bill),
+      transitionDuration: const Duration(milliseconds: 260),
+      reverseTransitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, _, _) => BillFormScreen(original: bill),
+      transitionsBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, 0.05),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
     ),
   );
 }
@@ -91,6 +110,10 @@ class _BillFormScreenState extends State<BillFormScreen> {
       if (!mounted) return;
       Navigator.pop(context);
       showMessage(context, _o == null ? '${bill.name} added' : 'Changes saved');
+    } on StateError catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showMessage(context, error.message);
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -130,6 +153,21 @@ class _BillFormScreenState extends State<BillFormScreen> {
     final store = context.read<BillStore>();
     final text = Theme.of(context).textTheme;
     final p = BaiPalette.of(context);
+    final candidate = Bill(
+      id: _o?.id ?? '',
+      seriesId: '',
+      name: _name.text,
+      category: _category,
+      amountCentavos: 100,
+      dueDate: dateOnly(_due),
+      repeatMonthly: _repeat,
+      anchorDay: _due.day,
+      reminderEnabled: _remind,
+      reminderDays: _days,
+      reminderMinutes: _minutes,
+    );
+    final duplicate = store.findDuplicate(candidate);
+
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -147,12 +185,50 @@ class _BillFormScreenState extends State<BillFormScreen> {
             ),
         ],
       ),
-        body: Form(
-          key: _form,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-            children: [
-              if (_o?.isPaid == true) ...[
+      body: Form(
+        key: _form,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          children: [
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: duplicate == null
+                  ? const SizedBox.shrink()
+                  : Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.soonBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: p.soonBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            color: p.soonFg,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${duplicate.name} for ${shortDate(_due)} already exists. Use another name or due date.',
+                              style: TextStyle(
+                                color: p.soonFg,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+            if (_o?.isPaid == true) ...[
                 Container(
                   margin: const EdgeInsets.only(bottom: 14),
                   padding: const EdgeInsets.symmetric(
@@ -191,12 +267,19 @@ class _BillFormScreenState extends State<BillFormScreen> {
                   TextFormField(
                     controller: _name,
                     textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Bill name',
                       hintText: 'e.g. Davao Light',
                     ),
-                    validator: (v) =>
-                        (v ?? '').trim().isEmpty ? 'Enter a bill name.' : null,
+                    validator: (v) {
+                      final trimmed = (v ?? '').trim();
+                      if (trimmed.isEmpty) return 'Enter a bill name.';
+                      if (duplicate != null) {
+                        return 'A bill with this name and due date already exists.';
+                      }
+                      return null;
+                    },
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -282,82 +365,99 @@ class _BillFormScreenState extends State<BillFormScreen> {
                     value: _remind,
                     onChanged: _toggleReminder,
                   ),
-                  if (_remind) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final d in [0, 1, 3, 7])
-                          ChoiceChip(
-                            label: Text(
-                              d == 0
-                                  ? 'Same day'
-                                  : '$d ${d == 1 ? 'day' : 'days'} before',
-                              style: TextStyle(
-                                color: _days == d ? p.paidFg : p.ink,
-                                fontWeight: FontWeight.w700,
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: !_remind
+                        ? const SizedBox.shrink()
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final d in [0, 1, 3, 7])
+                                    ChoiceChip(
+                                      label: Text(
+                                        d == 0
+                                            ? 'Same day'
+                                            : '$d ${d == 1 ? 'day' : 'days'} before',
+                                        style: TextStyle(
+                                          color: _days == d ? p.paidFg : p.ink,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      selected: _days == d,
+                                      showCheckmark: false,
+                                      onSelected: (_) =>
+                                          setState(() => _days = d),
+                                    ),
+                                ],
                               ),
-                            ),
-                            selected: _days == d,
-                            showCheckmark: false,
-                            onSelected: (_) => setState(() => _days = d),
+                              const SizedBox(height: 10),
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(
+                                  Icons.schedule_rounded,
+                                  color: p.green,
+                                ),
+                                title: const Text('Time'),
+                                trailing: Text(
+                                  timeLabel(_minutes),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                onTap: () async {
+                                  final picked = await showTimePicker(
+                                    context: context,
+                                    initialTime: TimeOfDay(
+                                      hour: _minutes ~/ 60,
+                                      minute: _minutes % 60,
+                                    ),
+                                  );
+                                  if (picked != null) {
+                                    setState(
+                                      () => _minutes =
+                                          picked.hour * 60 + picked.minute,
+                                    );
+                                  }
+                                },
+                              ),
+                              Builder(
+                                builder: (context) {
+                                  if (_o?.isPaid == true) {
+                                    return Text(
+                                      'Applies if you restore this bill as unpaid.',
+                                      style: text.bodySmall,
+                                    );
+                                  }
+                                  final at = DateTime(
+                                    _due.year,
+                                    _due.month,
+                                    _due.day - _days,
+                                    _minutes ~/ 60,
+                                    _minutes % 60,
+                                  );
+                                  final willRing = at.isAfter(store.now);
+                                  return Text(
+                                    willRing
+                                        ? 'Will ring on ${fullDate(at)} at ${timeLabel(_minutes)}'
+                                        : 'That reminder time already passed — pick a closer day or time.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: willRing ? p.greenDeep : p.soonFg,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.schedule_rounded, color: p.green),
-                      title: const Text('Time'),
-                      trailing: Text(
-                        timeLabel(_minutes),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: context,
-                          initialTime: TimeOfDay(
-                            hour: _minutes ~/ 60,
-                            minute: _minutes % 60,
-                          ),
-                        );
-                        if (picked != null) {
-                          setState(
-                            () => _minutes = picked.hour * 60 + picked.minute,
-                          );
-                        }
-                      },
-                    ),
-                    Builder(
-                      builder: (context) {
-                        if (_o?.isPaid == true) {
-                          return Text(
-                            'Applies if you restore this bill as unpaid.',
-                            style: text.bodySmall,
-                          );
-                        }
-                        final at = DateTime(
-                          _due.year,
-                          _due.month,
-                          _due.day - _days,
-                          _minutes ~/ 60,
-                          _minutes % 60,
-                        );
-                        final willRing = at.isAfter(store.now);
-                        return Text(
-                          willRing
-                              ? 'Will ring on ${fullDate(at)} at ${timeLabel(_minutes)}'
-                              : 'That reminder time already passed — pick a closer day or time.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: willRing ? p.greenDeep : p.soonFg,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                  ),
                 ],
               ),
             ),

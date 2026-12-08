@@ -98,7 +98,7 @@ class _HomeTabState extends State<HomeTab> {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<BillStore>();
-    final user = context.read<AuthService>().current;
+    final auth = context.read<AuthService>();
     final text = Theme.of(context).textTheme;
     final p = BaiPalette.of(context);
     final today = store.today;
@@ -160,22 +160,29 @@ class _HomeTabState extends State<HomeTab> {
           ),
         ),
         const SizedBox(height: 4),
-        Text.rich(
-          TextSpan(
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -0.6,
-              color: p.ink,
-            ),
-            children: [
-              TextSpan(text: '${_greeting(store.now)}, '),
+        StreamBuilder<AppUser?>(
+          stream: auth.changes,
+          initialData: auth.current,
+          builder: (context, snapshot) {
+            final user = snapshot.data;
+            return Text.rich(
               TextSpan(
-                text: '${user?.firstName ?? 'there'}!',
-                style: const TextStyle(fontWeight: FontWeight.w800),
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: -0.6,
+                  color: p.ink,
+                ),
+                children: [
+                  TextSpan(text: '${_greeting(store.now)}, '),
+                  TextSpan(
+                    text: '${user?.firstName ?? 'there'}!',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
         const SizedBox(height: 18),
         _HeroCard(
@@ -193,22 +200,26 @@ class _HomeTabState extends State<HomeTab> {
         Text('Quick actions', style: text.titleLarge),
         const SizedBox(height: 12),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _QuickAction(
               icon: Icons.add_card_rounded,
               label: 'Add bill',
               onTap: () => openBillForm(context),
             ),
+            const SizedBox(width: 8),
             _QuickAction(
               icon: Icons.task_alt_rounded,
               label: 'Record\npayment',
               onTap: () => _pickBillToPay(store),
             ),
+            const SizedBox(width: 8),
             _QuickAction(
               icon: Icons.receipt_long_outlined,
               label: 'All bills',
               onTap: () => widget.onOpenTab(1),
             ),
+            const SizedBox(width: 8),
             _QuickAction(
               icon: Icons.notifications_none_rounded,
               label: 'Reminders',
@@ -386,13 +397,23 @@ class _HeroCard extends StatelessWidget {
             style: TextStyle(color: white70, fontSize: 13),
           ),
           const SizedBox(height: 2),
-          Text(
-            peso(summary.remaining),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 38,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1.4,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: Alignment.centerLeft,
+              children: [...previousChildren, ?currentChild],
+            ),
+            child: Text(
+              peso(summary.remaining),
+              key: ValueKey('${month.year}-${month.month}-${summary.remaining}'),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 38,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -1.4,
+              ),
             ),
           ),
           const SizedBox(height: 14),
@@ -400,12 +421,17 @@ class _HeroCard extends StatelessWidget {
             padding: const EdgeInsets.only(right: 10),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: summary.progress,
-                minHeight: 7,
-                color: Colors.white,
-                backgroundColor: const Color(0x40FFFFFF),
-                semanticsLabel: 'Share of this month’s bills settled',
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: summary.progress),
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, _) => LinearProgressIndicator(
+                  value: value,
+                  minHeight: 7,
+                  color: Colors.white,
+                  backgroundColor: const Color(0x40FFFFFF),
+                  semanticsLabel: 'Share of this month’s bills settled',
+                ),
               ),
             ),
           ),
@@ -508,7 +534,7 @@ class _HeroFigure extends StatelessWidget {
   }
 }
 
-class _QuickAction extends StatelessWidget {
+class _QuickAction extends StatefulWidget {
   const _QuickAction({
     required this.icon,
     required this.label,
@@ -519,38 +545,60 @@ class _QuickAction extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_QuickAction> createState() => _QuickActionState();
+}
+
+class _QuickActionState extends State<_QuickAction> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final p = BaiPalette.of(context);
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: p.line),
-                  boxShadow: p.cardShadow,
+      child: AnimatedScale(
+        scale: _pressed ? 0.94 : 1.0,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+        child: InkWell(
+          onTap: widget.onTap,
+          onHighlightChanged: (v) {
+            if (_pressed != v) setState(() => _pressed = v);
+          },
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: p.line),
+                    boxShadow: p.cardShadow,
+                  ),
+                  child: Icon(widget.icon, color: p.green),
                 ),
-                child: Icon(icon, color: p.green),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  height: 1.25,
-                  fontWeight: FontWeight.w600,
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 30,
+                  child: Center(
+                    child: Text(
+                      widget.label,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        height: 1.25,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -391,7 +391,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Reminders tab in navbar shows schedule and test notification', (
+  testWidgets('Reminders tab in navbar shows notification status and schedule', (
     tester,
   ) async {
     await startDemo(tester);
@@ -403,23 +403,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Notifications'), findsOneWidget);
-    expect(find.text('Test notification sound'), findsOneWidget);
-    expect(find.text('Test 5-second reminder'), findsOneWidget);
     expect(find.text('Scheduled alerts'), findsOneWidget);
-
-    await tester.tap(find.text('Test notification sound'));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Notifications work when BaiBills is installed'),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.text('Test 5-second reminder'));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Notifications work when BaiBills is installed'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Test notification'), findsNothing);
+    expect(find.textContaining('Test 5-second'), findsNothing);
   });
 
   testWidgets('blocked notifications prompt shows Open settings action', (
@@ -438,10 +424,46 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    expect(find.text('Allow bill reminders'), findsOneWidget);
+    expect(find.text('Stay ahead of due dates'), findsOneWidget);
     await tester.tap(find.text('Open settings'));
     await tester.pumpAndSettle();
     expect(reminders.openedSettings, isTrue);
+  });
+
+  testWidgets('user can edit profile name and details in Account sheet', (
+    tester,
+  ) async {
+    await startDemo(tester);
+    expect(find.textContaining('Guest!'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit profile'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Full name'),
+      'Marc Jeric',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mobile number (optional)'),
+      '0917 555 0199',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Household / address (optional)'),
+      'Davao City',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Profile updated'), findsOneWidget);
+    expect(find.text('Marc Jeric'), findsOneWidget);
+    expect(find.text('0917 555 0199'), findsOneWidget);
+    expect(find.text('Davao City'), findsOneWidget);
+
+    Navigator.of(tester.element(find.text('Marc Jeric'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Marc!'), findsOneWidget);
   });
 
   testWidgets('Bills search can be cleared with one tap', (tester) async {
@@ -503,6 +525,22 @@ class _FakeSignedInAuth implements AuthService {
   Future<void> signInWithGoogle() async {}
   @override
   Future<void> resetPassword(String email) async => resetSentTo = email;
+  @override
+  Future<void> updateProfile({
+    required String name,
+    String phone = '',
+    String household = '',
+  }) async {
+    _current = _current?.copyWith(
+      name: name.trim(),
+      phone: phone.trim(),
+      household: household.trim(),
+    );
+    _controller.add(_current);
+  }
+
+  @override
+  Future<void> loadProfileDetails() async {}
   @override
   Future<void> signOut() async {
     _current = null;
