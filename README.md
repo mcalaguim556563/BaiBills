@@ -4,13 +4,13 @@
 household bills in Philippine pesos.
 
 - Sign in with Google or register with email (Firebase Authentication)
-- Home: monthly totals, this week, overdue, quick actions, smart tip
+- Home: monthly totals, due this week, overdue counts, quick actions, status tips
 - Bills: search, filters, add/edit, swipe-delete with Undo
 - Record payment: actual amount, date, method (Cash, E-wallet, Bank,
   Payment Center), Undo; monthly bills roll to the next month automatically
 - History grouped by month with category filters
-- Reminders 1, 3, or 7 days before, at your chosen time, offline (Android)
-- Bills saved on the phone in SQLite, per account
+- Reminders tab: notification settings, schedule overview, and offline alerts (Android)
+- Per-account local SQLite storage on Android
 
 Until Firebase is configured, the app offers an offline demo mode with sample
 bills stored on the device.
@@ -39,5 +39,4 @@ flutter run
 flutter build apk --release
 ```
 
-Chapter 2 documents and wireframes are in [docs](docs). Plus Jakarta Sans is
-bundled under the SIL Open Font License (`assets/fonts/OFL-PlusJakartaSans.txt`).
+Plus Jakarta Sans is bundled under the SIL Open Font License (`assets/fonts/OFL-PlusJakartaSans.txt`).

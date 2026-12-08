@@ -13,7 +13,7 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  final _form = GlobalKey<FormState>();
+  GlobalKey<FormState> _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -257,9 +257,15 @@ class _SignInScreenState extends State<SignInScreen> {
                             ),
                           ),
                         ),
-                        validator: (v) => (v ?? '').length < 8
-                            ? 'Enter at least 8 characters.'
-                            : null,
+                        validator: (v) {
+                          final value = v ?? '';
+                          if (_register) {
+                            return value.length < 8
+                                ? 'Enter at least 8 characters.'
+                                : null;
+                          }
+                          return value.isEmpty ? 'Enter your password.' : null;
+                        },
                       ),
                       if (!_register)
                         Align(
@@ -305,6 +311,7 @@ class _SignInScreenState extends State<SignInScreen> {
                             : () => setState(() {
                                 _register = !_register;
                                 _error = null;
+                                _form = GlobalKey<FormState>();
                               }),
                         child: Text(
                           _register
@@ -350,13 +357,12 @@ class _DemoNotice extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Accounts aren’t connected yet',
+            'Offline preview',
             style: TextStyle(fontWeight: FontWeight.w800, color: p.soonFg),
           ),
           const SizedBox(height: 4),
           Text(
-            'This build has no Firebase project, so sign-in is off. '
-            'The demo saves sample bills on this device only.',
+            'Sign-in isn’t active in this preview. Try the demo with sample bills saved on this device.',
             style: TextStyle(fontSize: 13, color: p.soonFg, height: 1.45),
           ),
           const SizedBox(height: 12),

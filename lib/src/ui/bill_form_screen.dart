@@ -35,7 +35,7 @@ class _BillFormScreenState extends State<BillFormScreen> {
       _o?.dueDate ??
       context.read<BillStore>().today.add(const Duration(days: 7));
   late bool _repeat = _o?.repeatMonthly ?? true;
-  late bool _remind = _o?.reminderEnabled ?? false;
+  late bool _remind = _o?.reminderEnabled ?? true;
   late int _days = _o?.reminderDays ?? 3;
   late int _minutes = _o?.reminderMinutes ?? 8 * 60;
   bool _saving = false;
@@ -49,17 +49,18 @@ class _BillFormScreenState extends State<BillFormScreen> {
 
   Future<void> _toggleReminder(bool on) async {
     if (!on) return setState(() => _remind = false);
-    final granted = await context
-        .read<BillStore>()
-        .reminders
-        .requestPermission();
+    final reminders = context.read<BillStore>().reminders;
+    final granted = await reminders.requestPermission();
     if (!mounted) return;
     setState(() => _remind = granted);
     if (!granted) {
       showMessage(
         context,
-        'Notifications are off for BaiBills. Turn them on in Android Settings › '
-        'Apps › BaiBills › Notifications. Your bill will still be saved.',
+        'Notifications are off for BaiBills. Tap Settings to turn them on.',
+        action: SnackBarAction(
+          label: 'Settings',
+          onPressed: () => reminders.openSettings(),
+        ),
       );
     }
   }
@@ -83,6 +84,9 @@ class _BillFormScreenState extends State<BillFormScreen> {
       paymentId: _o?.paymentId,
     );
     try {
+      if (_remind && store.reminders.supported) {
+        await store.reminders.requestPermission();
+      }
       await store.saveBill(bill);
       if (!mounted) return;
       Navigator.pop(context);
@@ -95,7 +99,6 @@ class _BillFormScreenState extends State<BillFormScreen> {
   }
 
   Future<void> _delete() async {
-    final store = context.read<BillStore>();
     final p = BaiPalette.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -118,21 +121,8 @@ class _BillFormScreenState extends State<BillFormScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final deleted = await store.deleteBill(_o!);
-    if (!mounted) return;
-    Navigator.pop(context);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('${deleted.bill.name} deleted'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => store.restoreBill(deleted),
-          ),
-        ),
-      );
+    final deleted = await deleteBillWithUndo(context, _o!);
+    if (deleted && mounted) Navigator.pop(context);
   }
 
   @override
@@ -157,12 +147,42 @@ class _BillFormScreenState extends State<BillFormScreen> {
             ),
         ],
       ),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          children: [
-            SoftCard(
+        body: Form(
+          key: _form,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            children: [
+              if (_o?.isPaid == true) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.paidBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: p.paidBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline_rounded, color: p.paidFg, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Paid · Reminders are off for settled bills.',
+                          style: TextStyle(
+                            color: p.paidFg,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              SoftCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -268,10 +288,12 @@ class _BillFormScreenState extends State<BillFormScreen> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        for (final d in [1, 3, 7])
+                        for (final d in [0, 1, 3, 7])
                           ChoiceChip(
                             label: Text(
-                              '$d ${d == 1 ? 'day' : 'days'} before',
+                              d == 0
+                                  ? 'Same day'
+                                  : '$d ${d == 1 ? 'day' : 'days'} before',
                               style: TextStyle(
                                 color: _days == d ? p.paidFg : p.ink,
                                 fontWeight: FontWeight.w700,
@@ -307,6 +329,34 @@ class _BillFormScreenState extends State<BillFormScreen> {
                         }
                       },
                     ),
+                    Builder(
+                      builder: (context) {
+                        if (_o?.isPaid == true) {
+                          return Text(
+                            'Applies if you restore this bill as unpaid.',
+                            style: text.bodySmall,
+                          );
+                        }
+                        final at = DateTime(
+                          _due.year,
+                          _due.month,
+                          _due.day - _days,
+                          _minutes ~/ 60,
+                          _minutes % 60,
+                        );
+                        final willRing = at.isAfter(store.now);
+                        return Text(
+                          willRing
+                              ? 'Will ring on ${fullDate(at)} at ${timeLabel(_minutes)}'
+                              : 'That reminder time already passed — pick a closer day or time.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: willRing ? p.greenDeep : p.soonFg,
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 ],
               ),
@@ -317,6 +367,20 @@ class _BillFormScreenState extends State<BillFormScreen> {
               style: FilledButton.styleFrom(backgroundColor: p.green),
               child: Text(_saving ? 'Saving…' : 'Save bill'),
             ),
+            if (_o != null && !_o.isPaid) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _saving
+                    ? null
+                    : () async {
+                        final navigator = Navigator.of(context);
+                        final paid = await recordPaymentFlow(context, _o);
+                        if (paid && mounted) navigator.pop();
+                      },
+                icon: const Icon(Icons.task_alt_rounded),
+                label: const Text('Record payment'),
+              ),
+            ],
           ],
         ),
       ),
@@ -350,8 +414,32 @@ class _DateField extends StatelessWidget {
   }
 }
 
-/// Payment confirmation, then a SnackBar with Undo.
-Future<void> recordPaymentFlow(BuildContext context, Bill bill) async {
+/// Deletes a bill and shows an Undo snackbar. Returns true on success.
+Future<bool> deleteBillWithUndo(BuildContext context, Bill bill) async {
+  final store = context.read<BillStore>();
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final deleted = await store.deleteBill(bill);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${deleted.bill.name} deleted'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => store.restoreBill(deleted),
+          ),
+        ),
+      );
+    return true;
+  } catch (error) {
+    if (context.mounted) showMessage(context, 'Couldn’t delete. $error');
+    return false;
+  }
+}
+
+/// Payment confirmation, then a SnackBar with Undo. Returns true if paid.
+Future<bool> recordPaymentFlow(BuildContext context, Bill bill) async {
   final store = context.read<BillStore>();
   final messenger = ScaffoldMessenger.of(context);
   final receipt = await showModalBottomSheet<PaymentReceipt>(
@@ -363,7 +451,7 @@ Future<void> recordPaymentFlow(BuildContext context, Bill bill) async {
       child: PaymentSheet(bill: bill),
     ),
   );
-  if (receipt == null) return;
+  if (receipt == null) return false;
   final next = receipt.nextCycle;
   messenger
     ..hideCurrentSnackBar()
@@ -380,6 +468,7 @@ Future<void> recordPaymentFlow(BuildContext context, Bill bill) async {
         ),
       ),
     );
+  return true;
 }
 
 class PaymentSheet extends StatefulWidget {

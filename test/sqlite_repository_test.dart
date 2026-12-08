@@ -47,6 +47,48 @@ void main() {
     await repo.replaceAll('alice', [], []);
     expect((await repo.load('alice')).bills, isEmpty);
     expect((await repo.load('bob')).bills, hasLength(1));
+
+    // Verify O(1) incremental row mutations keep SQLite atomic and accurate.
+    final unpaid = bill.copyWith(id: 'b3', clearPayment: true);
+    final nextCycle = bill.copyWith(
+      id: 'b4',
+      dueDate: DateTime(2026, 6, 30),
+      clearPayment: true,
+    );
+    await repo.saveBill('alice', unpaid, const [], const []);
+    expect((await repo.load('alice')).bills.single.id, 'b3');
+
+    final paid = unpaid.copyWith(paymentId: 'p2');
+    final payment2 = Payment(
+      id: 'p2',
+      billId: 'b3',
+      name: paid.name,
+      category: paid.category,
+      amountCentavos: 284050,
+      paidOn: DateTime(2026, 5, 31),
+      method: 'Cash',
+      createdAt: DateTime.utc(2026, 5, 31, 9),
+    );
+    await repo.recordPayment('alice', paid, payment2, nextCycle, const [], const []);
+    var loaded = await repo.load('alice');
+    expect(loaded.bills.map((b) => b.id).toList(), ['b3', 'b4']);
+    expect(loaded.payments.single.id, 'p2');
+
+    await repo.undoPayment(
+      'alice',
+      unpaid,
+      'p2',
+      'b4',
+      const [],
+      const [],
+    );
+    loaded = await repo.load('alice');
+    expect(loaded.bills.single.id, 'b3');
+    expect(loaded.bills.single.isPaid, isFalse);
+    expect(loaded.payments, isEmpty);
+
+    await repo.deleteBill('alice', 'b3', const [], const []);
+    expect((await repo.load('alice')).bills, isEmpty);
     await repo.close();
   });
 }

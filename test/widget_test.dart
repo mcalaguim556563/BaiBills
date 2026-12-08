@@ -9,6 +9,7 @@ import 'package:bai_bills/src/ui/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 DateTime clock() => DateTime(2026, 5, 21, 19);
 
@@ -55,12 +56,12 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    expect(find.text('Accounts aren’t connected yet'), findsOneWidget);
+    expect(find.text('Offline preview'), findsOneWidget);
     await reveal(tester, find.text('Continue with Google'));
     await tester.tap(find.text('Continue with Google'));
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('Accounts aren’t connected in this build'),
+      find.textContaining('Account sign-in is turned off in offline preview'),
       findsOneWidget,
     );
 
@@ -100,6 +101,7 @@ void main() {
     await tester.tap(find.byTooltip('Next month'));
     await tester.pumpAndSettle();
     expect(find.text('June 2026'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
     await reveal(tester, find.text('No bills in June'));
     expect(find.text('No bills in June'), findsOneWidget);
   });
@@ -178,9 +180,8 @@ void main() {
     );
     await tester.enterText(find.byType(TextFormField).at(1), '512.25');
     await reveal(tester, find.text('Remind me'));
-    await tester.tap(find.text('Remind me'));
-    await tester.pumpAndSettle();
     expect(find.text('3 days before'), findsOneWidget);
+    expect(find.textContaining('Will ring on'), findsOneWidget);
     await reveal(tester, find.text('Save bill'));
     await tester.tap(find.text('Save bill'));
     await tester.pumpAndSettle();
@@ -240,7 +241,7 @@ void main() {
     await tester.tap(find.text('Try the demo'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    for (final tab in ['Bills', 'History']) {
+    for (final tab in ['Bills', 'Reminders', 'History']) {
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),
@@ -389,6 +390,93 @@ void main() {
     expect(find.byTooltip('Switch to light mode'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Reminders tab in navbar shows schedule and test notification', (
+    tester,
+  ) async {
+    await startDemo(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Reminders'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Test notification sound'), findsOneWidget);
+    expect(find.text('Test 5-second reminder'), findsOneWidget);
+    expect(find.text('Scheduled alerts'), findsOneWidget);
+
+    await tester.tap(find.text('Test notification sound'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Notifications work when BaiBills is installed'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Test 5-second reminder'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Notifications work when BaiBills is installed'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('blocked notifications prompt shows Open settings action', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final reminders = _BlockedReminders();
+    await tester.pumpWidget(
+      BaiBillsApp(
+        auth: DemoAuthService(),
+        repository: MemoryBillRepository(),
+        reminders: reminders,
+        clock: clock,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow bill reminders'), findsOneWidget);
+    await tester.tap(find.text('Open settings'));
+    await tester.pumpAndSettle();
+    expect(reminders.openedSettings, isTrue);
+  });
+
+  testWidgets('Bills search can be cleared with one tap', (tester) async {
+    await startDemo(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Bills'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'fiber');
+    await tester.pumpAndSettle();
+    expect(find.text('Home Fiber'), findsOneWidget);
+    expect(find.text('Davao Light'), findsNothing);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Davao Light'), findsOneWidget);
+  });
+}
+
+class _BlockedReminders extends NoopReminders {
+  bool openedSettings = false;
+  @override
+  bool get supported => true;
+  @override
+  Future<bool> hasPermission() async => false;
+  @override
+  Future<bool> requestPermission() async => false;
+  @override
+  Future<bool> openSettings() async {
+    openedSettings = true;
+    return true;
+  }
 }
 
 class _FakeSignedInAuth implements AuthService {

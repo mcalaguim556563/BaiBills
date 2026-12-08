@@ -189,7 +189,7 @@ class _AccountSheetState extends State<AccountSheet> {
                 'Your bills',
                 kIsWeb
                     ? 'Saved in this browser for this account only.'
-                    : 'Saved on this phone (SQLite) for this account only.',
+                    : 'Saved securely on this phone for this account only.',
               ),
               row(
                 Icons.notifications_none_rounded,

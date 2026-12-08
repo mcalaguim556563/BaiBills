@@ -289,7 +289,7 @@ class BillCard extends StatelessWidget {
                     const SizedBox(height: 7),
                     Text(
                       '${bill.repeatMonthly ? 'Monthly' : 'One-time'} · '
-                      '${bill.reminderEnabled ? '${bill.reminderDays}d before, ${timeLabel(bill.reminderMinutes)}' : 'No reminder'}',
+                      '${bill.reminderEnabled ? '${bill.reminderDays == 0 ? 'Same day' : '${bill.reminderDays}d before'}, ${timeLabel(bill.reminderMinutes)}' : 'No reminder'}',
                       style: theme.bodySmall,
                     ),
                   ],
@@ -300,13 +300,20 @@ class BillCard extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  peso(bill.amountCentavos),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                    color: p.ink,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 120),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      peso(bill.amountCentavos),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                        color: p.ink,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 6),

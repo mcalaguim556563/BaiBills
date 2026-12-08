@@ -56,6 +56,8 @@ void main() {
     expect(parseCentavos('abc'), isNull);
     expect(peso(284050), '₱2,840.50');
     expect(peso(1349900), '₱13,499');
+    expect(amountInput(284000), '2840');
+    expect(amountInput(283050), '2830.50');
   });
 
   test('reminder time respects lead days, time of day, and paid state', () {
@@ -183,6 +185,68 @@ void main() {
     expect((await repo.load('bob')).bills, isEmpty);
     expect((await repo.load('alice')).bills.single.name, 'Alice rent');
   });
+
+  test('deleteBill rejects missing bills and reminder failures do not block saves', () async {
+    final store = BillStore(
+      repository: MemoryBillRepository(),
+      reminders: _ThrowingReminders(),
+    );
+    await store.open('alice');
+    final bill = makeBill(name: 'Internet');
+    await store.saveBill(bill);
+    expect(store.bills.single.name, 'Internet');
+
+    await store.deleteBill(bill);
+    expect(store.bills, isEmpty);
+    await expectLater(store.deleteBill(bill), throwsStateError);
+  });
+
+  test('failed storage load clears loading and records error for retry', () async {
+    final repo = _FlakyLoadRepository();
+    final store = BillStore(repository: repo, reminders: NoopReminders());
+    await store.open('alice');
+    expect(store.loading, isFalse);
+    expect(store.error, isNotNull);
+
+    repo.shouldFail = false;
+    await store.open('alice');
+    expect(store.loading, isFalse);
+    expect(store.error, isNull);
+  });
+  test('derived caches refresh when clock crosses midnight or bills mutate', () async {
+    var current = DateTime(2026, 5, 20, 23);
+    final store = BillStore(
+      repository: MemoryBillRepository(),
+      reminders: NoopReminders(),
+      clock: () => current,
+    );
+    await store.open('alice');
+    await store.saveBill(makeBill(name: 'Due Tomorrow', due: DateTime(2026, 5, 21)));
+    expect(store.dueThisWeek, hasLength(1));
+    expect(store.overdue, isEmpty);
+
+    // Advance clock by 2 days so the same bill moves from soon -> overdue.
+    current = DateTime(2026, 5, 22, 9);
+    expect(store.overdue, hasLength(1));
+    expect(store.dueThisWeek, isEmpty);
+  });
+}
+
+class _ThrowingReminders extends NoopReminders {
+  @override
+  Future<void> schedule(Bill bill, DateTime now) =>
+      throw StateError('exact alarms disabled');
+  @override
+  Future<void> cancel(Bill bill) => throw StateError('cancel failed');
+}
+
+class _FlakyLoadRepository extends MemoryBillRepository {
+  bool shouldFail = true;
+  @override
+  Future<BillData> load(String owner) async {
+    if (shouldFail) throw StateError('db locked');
+    return super.load(owner);
+  }
 }
 
 class _FailingRepository extends MemoryBillRepository {

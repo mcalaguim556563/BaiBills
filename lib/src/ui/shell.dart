@@ -7,6 +7,7 @@ import 'account_sheet.dart';
 import 'bill_form_screen.dart';
 import 'history_tab.dart';
 import 'home_tab.dart';
+import 'reminders_tab.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -55,19 +56,39 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final store = context.watch<BillStore>();
     final p = BaiPalette.of(context);
-    final ready = !store.loading && store.owner != null;
+    final loading = store.loading || store.owner == null;
+    final error = store.error;
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: !ready
+        child: loading
             ? Center(child: CircularProgressIndicator(color: p.green))
+            : error != null
+            ? Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(
+                  child: EmptyState(
+                    mascot: true,
+                    mascotPose: MascotPose.standing,
+                    icon: Icons.error_outline_rounded,
+                    title: 'Unable to open your bills',
+                    message: error,
+                    action: FilledButton(
+                      onPressed: () => store.open(store.owner!),
+                      style: FilledButton.styleFrom(backgroundColor: p.green),
+                      child: const Text('Try again'),
+                    ),
+                  ),
+                ),
+              )
             : switch (_tab) {
                 0 => HomeTab(onOpenTab: (i) => setState(() => _tab = i)),
                 1 => const BillsTab(),
+                2 => const RemindersTab(),
                 _ => const HistoryTab(),
               },
       ),
-      floatingActionButton: _tab == 2
+      floatingActionButton: _tab > 1 || loading || error != null
           ? null
           : FloatingActionButton(
               tooltip: 'Add bill',
@@ -95,6 +116,11 @@ class _ShellState extends State<Shell> {
             label: 'Bills',
           ),
           NavigationDestination(
+            icon: Icon(Icons.notifications_none_rounded),
+            selectedIcon: Icon(Icons.notifications_rounded),
+            label: 'Reminders',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.history_rounded),
             label: 'History',
           ),
@@ -112,28 +138,14 @@ class BillsTab extends StatefulWidget {
 }
 
 class _BillsTabState extends State<BillsTab> {
+  final _searchCtrl = TextEditingController();
   String _query = '';
   String _filter = 'Unpaid';
 
-  Future<void> _delete(Bill bill) async {
-    final store = context.read<BillStore>();
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final deleted = await store.deleteBill(bill);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('${bill.name} deleted'),
-            action: SnackBarAction(
-              label: 'Undo',
-              onPressed: () => store.restoreBill(deleted),
-            ),
-          ),
-        );
-    } catch (error) {
-      if (mounted) showMessage(context, 'Couldn’t delete. $error');
-    }
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -158,94 +170,135 @@ class _BillsTabState extends State<BillsTab> {
                 ? b.dueDate.compareTo(a.dueDate)
                 : a.dueDate.compareTo(b.dueDate);
           });
-    final unpaidCount = store.unpaid.length;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
-      children: [
-        Text('Bills', style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text(
-          '$unpaidCount unpaid · ${peso(store.unpaid.fold(0, (s, b) => s + b.amountCentavos))} to pay',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 18),
-        TextField(
-          onChanged: (v) => setState(() => _query = v),
-          decoration: InputDecoration(
-            hintText: 'Search bills',
-            prefixIcon: const Icon(Icons.search_rounded),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(999),
-              borderSide: BorderSide(color: p.line),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(999),
-              borderSide: BorderSide(color: p.line),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final f in ['Unpaid', 'Paid', 'All'])
-              ChoiceChip(
-                label: Text(
-                  f,
-                  style: TextStyle(
-                    color: _filter == f ? p.paidFg : p.ink,
-                    fontWeight: FontWeight.w700,
+    final allUnpaid = store.unpaid;
+    final unpaidTotal = allUnpaid.fold(0, (s, b) => s + b.amountCentavos);
+    final unpaidCount = allUnpaid.length;
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Bills', style: Theme.of(context).textTheme.headlineSmall),
+                const SizedBox(height: 4),
+                Text(
+                  '$unpaidCount unpaid · ${peso(unpaidTotal)} to pay',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 18),
+                TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search bills',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(color: p.line),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(color: p.line),
+                    ),
                   ),
                 ),
-                selected: _filter == f,
-                showCheckmark: false,
-                onSelected: (_) => setState(() => _filter = f),
-              ),
-          ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final f in ['Unpaid', 'Paid', 'All'])
+                      ChoiceChip(
+                        label: Text(
+                          f,
+                          style: TextStyle(
+                            color: _filter == f ? p.paidFg : p.ink,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        selected: _filter == f,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => _filter = f),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 16),
         if (bills.isEmpty)
-          EmptyState(
-            mascot: store.bills.isEmpty,
-            mascotPose: MascotPose.checklist,
-            icon: Icons.receipt_long_outlined,
-            title: store.bills.isEmpty ? 'No bills yet' : 'Nothing here',
-            message: store.bills.isEmpty
-                ? 'Add electricity, water, internet, or rent to start tracking.'
-                : 'Try another search or filter.',
-          ),
-        for (final bill in bills)
-          Dismissible(
-            key: ValueKey(bill.id),
-            direction: DismissDirection.endToStart,
-            background: Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              alignment: Alignment.centerRight,
-              padding: const EdgeInsets.only(right: 24),
-              decoration: BoxDecoration(
-                color: p.overdueBg,
-                borderRadius: BorderRadius.circular(22),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
+            sliver: SliverToBoxAdapter(
+              child: EmptyState(
+                mascot: store.bills.isEmpty,
+                mascotPose: MascotPose.checklist,
+                icon: Icons.receipt_long_outlined,
+                title: store.bills.isEmpty ? 'No bills yet' : 'Nothing here',
+                message: store.bills.isEmpty
+                    ? 'Add electricity, water, internet, or rent to start tracking.'
+                    : 'Try another search or filter.',
               ),
-              child: Icon(Icons.delete_outline_rounded, color: p.overdueFg),
             ),
-            onDismissed: (_) => _delete(bill),
-            child: BillCard(
-              bill: bill,
-              today: store.today,
-              showSchedule: true,
-              onTap: () => openBillForm(context, bill: bill),
-              onPay: () => recordPaymentFlow(context, bill),
+          )
+        else ...[
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: SliverList.builder(
+              itemCount: bills.length,
+              itemBuilder: (context, index) {
+                final bill = bills[index];
+                return Dismissible(
+                  key: ValueKey(bill.id),
+                  direction: DismissDirection.endToStart,
+                  background: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.only(right: 24),
+                    decoration: BoxDecoration(
+                      color: p.overdueBg,
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Icon(
+                      Icons.delete_outline_rounded,
+                      color: p.overdueFg,
+                    ),
+                  ),
+                  onDismissed: (_) => deleteBillWithUndo(context, bill),
+                  child: BillCard(
+                    bill: bill,
+                    today: store.today,
+                    showSchedule: true,
+                    onTap: () => openBillForm(context, bill: bill),
+                    onPay: () => recordPaymentFlow(context, bill),
+                  ),
+                );
+              },
             ),
           ),
-        if (bills.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'Tap a bill to edit · swipe left to delete',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 110),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                'Tap a bill to edit · swipe left to delete',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ),
           ),
+        ],
       ],
     );
   }

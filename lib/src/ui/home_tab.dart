@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../auth.dart';
 import '../bill_store.dart';
 import '../models.dart';
-import '../reminders.dart';
 import 'bill_form_screen.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -61,7 +60,10 @@ class _HomeTabState extends State<HomeTab> {
       showMessage(context, 'No unpaid bills right now.');
       return;
     }
-    if (unpaid.length == 1) return recordPaymentFlow(context, unpaid.first);
+    if (unpaid.length == 1) {
+      await recordPaymentFlow(context, unpaid.first);
+      return;
+    }
     final bill = await showModalBottomSheet<Bill>(
       context: context,
       useSafeArea: true,
@@ -100,14 +102,34 @@ class _HomeTabState extends State<HomeTab> {
     final text = Theme.of(context).textTheme;
     final p = BaiPalette.of(context);
     final today = store.today;
-    final month = _month ?? DateTime(today.year, today.month);
+    final currentMonth = DateTime(today.year, today.month);
+    final month = _month ?? currentMonth;
+    final isCurrentMonth =
+        month.year == currentMonth.year && month.month == currentMonth.month;
     final summary = store.month(month);
-    final unpaid = summary.bills.where((b) => !b.isPaid).toList();
-    final groups = {
-      'Overdue': unpaid.where((b) => dueState(b, today) == DueState.overdue),
-      'Due this week': unpaid.where((b) => dueState(b, today) == DueState.soon),
-      'Later': unpaid.where((b) => dueState(b, today) == DueState.later),
-    };
+    final overdueBills = <Bill>[];
+    final soonBills = <Bill>[];
+    final laterBills = <Bill>[];
+    var unpaidCount = 0;
+    for (final bill in summary.bills) {
+      if (bill.isPaid) continue;
+      unpaidCount++;
+      switch (dueState(bill, today)) {
+        case DueState.overdue:
+          overdueBills.add(bill);
+        case DueState.soon:
+          soonBills.add(bill);
+        case DueState.later:
+          laterBills.add(bill);
+        case DueState.paid:
+          break;
+      }
+    }
+    final groups = [
+      ('Overdue', overdueBills),
+      ('Due this week', soonBills),
+      ('Later', laterBills),
+    ];
     final week = store.dueThisWeek;
     final overdue = store.overdue;
 
@@ -119,20 +141,6 @@ class _HomeTabState extends State<HomeTab> {
             const BrandMark(size: 32),
             const Spacer(),
             const ThemeToggleButton(),
-            const SizedBox(width: 8),
-            CircleIconButton(
-              icon: Icons.notifications_none_rounded,
-              tooltip: 'Upcoming reminders',
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                useSafeArea: true,
-                isScrollControlled: true,
-                builder: (_) => ChangeNotifierProvider.value(
-                  value: store,
-                  child: const _RemindersSheet(),
-                ),
-              ),
-            ),
             const SizedBox(width: 8),
             CircleIconButton(
               icon: Icons.person_outline_rounded,
@@ -172,9 +180,11 @@ class _HomeTabState extends State<HomeTab> {
         const SizedBox(height: 18),
         _HeroCard(
           month: month,
+          isCurrentMonth: isCurrentMonth,
           summary: summary,
           tip: _tip(store),
           pose: _heroPose(store),
+          onResetMonth: () => setState(() => _month = null),
           onMonth: (delta) => setState(
             () => _month = DateTime(month.year, month.month + delta),
           ),
@@ -200,8 +210,8 @@ class _HomeTabState extends State<HomeTab> {
               onTap: () => widget.onOpenTab(1),
             ),
             _QuickAction(
-              icon: Icons.history_rounded,
-              label: 'History',
+              icon: Icons.notifications_none_rounded,
+              label: 'Reminders',
               onTap: () => widget.onOpenTab(2),
             ),
           ],
@@ -237,16 +247,16 @@ class _HomeTabState extends State<HomeTab> {
           ],
         ),
         const SizedBox(height: 18),
-        for (final entry in groups.entries)
-          if (entry.value.isNotEmpty) ...[
+        for (final (label, list) in groups)
+          if (list.isNotEmpty) ...[
             SectionHeader(
-              entry.key,
+              label,
               trailing: Text(
-                '${entry.value.length}',
+                '${list.length}',
                 style: TextStyle(color: p.muted, fontWeight: FontWeight.w700),
               ),
             ),
-            for (final bill in entry.value)
+            for (final bill in list)
               BillCard(
                 bill: bill,
                 today: today,
@@ -255,7 +265,7 @@ class _HomeTabState extends State<HomeTab> {
               ),
             const SizedBox(height: 6),
           ],
-        if (unpaid.isEmpty)
+        if (unpaidCount == 0)
           EmptyState(
             mascot: true,
             mascotPose: summary.bills.isEmpty
@@ -286,15 +296,19 @@ class _HomeTabState extends State<HomeTab> {
 class _HeroCard extends StatelessWidget {
   const _HeroCard({
     required this.month,
+    required this.isCurrentMonth,
     required this.summary,
     required this.tip,
     required this.pose,
+    required this.onResetMonth,
     required this.onMonth,
   });
   final DateTime month;
+  final bool isCurrentMonth;
   final MonthSummary summary;
   final String tip;
   final MascotPose pose;
+  final VoidCallback onResetMonth;
   final ValueChanged<int> onMonth;
 
   @override
@@ -314,12 +328,43 @@ class _HeroCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  monthLabel(month),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        monthLabel(month),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (!isCurrentMonth) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: onResetMonth,
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0x2EFFFFFF),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'Today',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               IconButton(
@@ -570,56 +615,6 @@ class _StatCard extends StatelessWidget {
           Text(caption, style: Theme.of(context).textTheme.bodySmall),
         ],
       ),
-    );
-  }
-}
-
-class _RemindersSheet extends StatelessWidget {
-  const _RemindersSheet();
-
-  @override
-  Widget build(BuildContext context) {
-    final store = context.watch<BillStore>();
-    final upcoming = [
-      for (final b in store.unpaid)
-        if (reminderTime(b, store.now) case final at?) (b, at),
-    ]..sort((a, b) => a.$2.compareTo(b.$2));
-    final text = Theme.of(context).textTheme;
-    return ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-      children: [
-        Text('Upcoming reminders', style: text.titleLarge),
-        const SizedBox(height: 4),
-        Text(
-          store.reminders.supported
-              ? 'Scheduled on this phone in Philippine time. They arrive even offline.'
-              : 'These are the planned times. Notifications are sent by the Android app.',
-          style: text.bodySmall,
-        ),
-        const SizedBox(height: 14),
-        if (upcoming.isEmpty)
-          const EmptyState(
-            mascot: true,
-            mascotPose: MascotPose.standing,
-            icon: Icons.notifications_off_outlined,
-            title: 'No reminders scheduled',
-            message: 'Turn on “Remind me” when you add or edit a bill.',
-          ),
-        for (final (bill, at) in upcoming)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CategoryBadge(bill.category, size: 40),
-            title: Text(bill.name),
-            subtitle: Text(
-              '${fullDate(at)} · ${timeLabel(at.hour * 60 + at.minute)}',
-            ),
-            trailing: Text(
-              peso(bill.amountCentavos),
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-      ],
     );
   }
 }
